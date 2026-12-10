@@ -4,6 +4,7 @@ import type { Prop } from '#lib/engine/types.ts';
 import { sharedUniforms } from './facade';
 import { delayFor, easeInOut, localT, TRANSITION_SECONDS } from './transition';
 import { thin } from './terrain';
+import { weatherUniforms } from './weather';
 
 export interface PropPart {
 	geometry: THREE.BufferGeometry;
@@ -78,7 +79,8 @@ export class PropLayer {
 			const t = easeInOut(localT(el, e.delay));
 			const a = e.a, b = e.b;
 			const p = (b ?? a)!;
-			let x = p.x, z = p.z, rot = p.rot, s = p.s, k = 1;
+			const rot = p.rot;
+			let x = p.x, z = p.z, s = p.s, k = 1;
 			if (a && b) {
 				x = a.x + (b.x - a.x) * t; z = a.z + (b.z - a.z) * t; s = a.s + (b.s - a.s) * t;
 			} else k = a ? 1 - t : t;
@@ -132,6 +134,59 @@ function lampPoolMaterial() {
 	return m;
 }
 
+/** Seasonal foliage shader for instanced trees: Spring blossoms, Summer greens, Autumn Black Forest amber/gold, Winter frosted evergreens + snow caps. */
+function treeCrownMaterial(lite: boolean) {
+	const m = std('#ffffff', { flatShading: true });
+	m.onBeforeCompile = (s) => {
+		s.uniforms.uSeason = weatherUniforms.uSeason;
+		s.uniforms.uSnow = weatherUniforms.uSnow;
+		s.uniforms.uRain = weatherUniforms.uRain;
+		s.vertexShader = s.vertexShader
+			.replace('#include <common>', '#include <common>\nvarying float vCrownTop;\nvarying float vTreeSeed;')
+			.replace(
+				'#include <begin_vertex>',
+				`#include <begin_vertex>
+				vCrownTop = smoothstep(6.2, 10.2, position.y);
+				#ifdef USE_INSTANCING
+					vTreeSeed = fract(sin(dot(instanceMatrix[3].xz, vec2(12.9898, 78.233))) * 43758.5453);
+				#else
+					vTreeSeed = 0.5;
+				#endif`
+			);
+		s.fragmentShader = s.fragmentShader
+			.replace('#include <common>', '#include <common>\nuniform float uSeason;\nuniform float uSnow;\nuniform float uRain;\nvarying float vCrownTop;\nvarying float vTreeSeed;')
+			.replace(
+				'#include <color_fragment>',
+				`#include <color_fragment>
+				// Spring (uSeason < 0.5): bright tender spring greens + ~22% cherry/magnolia blossom-pink crowns.
+				if (uSeason < 0.5) {
+					vec3 springGreen = diffuseColor.rgb * vec3(1.06, 1.12, 0.94);
+					vec3 blossom = mix(vec3(0.86, 0.62, 0.70), vec3(0.95, 0.80, 0.84), vCrownTop);
+					diffuseColor.rgb = mix(springGreen, blossom, step(0.78, vTreeSeed));
+				} else if (uSeason > 1.5 && uSeason < 2.5) {
+					// Autumn: warm Black Forest mosaic of burnt amber, golden ochre, russet copper, and evergreen conifers.
+					vec3 gold = vec3(0.66, 0.42, 0.08);
+					vec3 amber = vec3(0.58, 0.24, 0.06);
+					vec3 russet = vec3(0.46, 0.14, 0.05);
+					vec3 pine = vec3(0.14, 0.24, 0.12);
+					vec3 aut = vTreeSeed < 0.30 ? gold : vTreeSeed < 0.58 ? amber : vTreeSeed < 0.78 ? russet : pine;
+					diffuseColor.rgb = mix(diffuseColor.rgb, aut, 0.88);
+				} else if (uSeason >= 2.5) {
+					// Winter: cool frosted pine-slate conifers & crisp pale-silver winter crowns.
+					vec3 winterTone = mix(vec3(0.18, 0.25, 0.20), vec3(0.42, 0.44, 0.42), step(0.52, vTreeSeed));
+					diffuseColor.rgb = mix(diffuseColor.rgb, winterTone, 0.78);
+				}
+				if (uRain > 0.5) diffuseColor.rgb *= 0.84;
+				if (uSnow > 0.05) {
+					float cap = mix(0.28, 0.88, vCrownTop) * uSnow;
+					diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.84, 0.88, 0.94), cap);
+				}`
+			);
+	};
+	m.customProgramCacheKey = () => `tree-crown-v1-${lite ? 'lite' : 'full'}`;
+	return m;
+}
+
 /**
  * Trees. `lite` is for the blurred context city: one 20-triangle blob, no shadow, instead of
  * four subdivided blobs (320 triangles); there are thousands of them and nobody sees the detail.
@@ -145,11 +200,11 @@ export function createTrees(radius: number, lite = false, capacity = 6000) {
 				new THREE.IcosahedronGeometry(2.7, 1).translate(1.9, 6.3, 0.9),
 				new THREE.IcosahedronGeometry(2.6, 1).translate(-1.7, 6.6, -1.0),
 				new THREE.IcosahedronGeometry(2.3, 1).translate(0.3, 9.6, -0.4)
-			])!;
+			]);
 	return new PropLayer(
 		[
 			{ geometry: trunk, material: thin(std('#7a5c46'), 0.4), castShadow: !lite },
-			{ geometry: crown, material: std('#ffffff', { flatShading: true }), palette: pal('#8fb36a', '#7ea65a', '#a3c27a', '#6e9a52', '#b4cc86', '#99b86c'), castShadow: !lite }
+			{ geometry: crown, material: treeCrownMaterial(lite), palette: pal('#8fb36a', '#7ea65a', '#a3c27a', '#6e9a52', '#b4cc86', '#99b86c'), castShadow: !lite }
 		],
 		capacity, radius
 	);
@@ -160,7 +215,7 @@ export function createPropKinds(radius: number, accent: () => string) {
 
 	const carBody = new THREE.BoxGeometry(1.7, 0.75, 4.3).translate(0, 0.55, 0);
 	const carCabin = new THREE.BoxGeometry(1.5, 0.6, 2.3).translate(0, 1.2, -0.2);
-	const car = mergeGeometries([carBody, carCabin])!;
+	const car = mergeGeometries([carBody, carCabin]);
 	const carPalette = pal('#f4f2ee', '#e2573a', '#c9cfd4', '#e9b44c', '#8fa8c0', '#f0ede6', '#d8d3c9', '#6f7a83');
 	const parked = new PropLayer([{ geometry: car, material: std('#ffffff', { roughness: 0.5 }), palette: carPalette }], 8000, radius);
 

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { T, useTask, useThrelte } from '@threlte/core';
+	import { untrack } from 'svelte';
 	import { getApp } from '#lib/state/app.svelte.ts';
 	import { cameraPaths } from './camera';
 	import { World } from './world';
@@ -16,7 +17,8 @@
 	app.getCanvas = () => world.getCanvas();
 	world.rig.onTap = (cx, cy) => {
 		if (app.uiHidden) return;
-		app.selectedSite = world.pickAt(cx, cy, renderer.domElement, app.today.state, app.current.state);
+		// Only signature sights open a card; clicking anything else dismisses it.
+		app.selectedSight = world.pickSightAt(cx, cy, renderer.domElement);
 	};
 	world.setSystem(app.current.state, true);
 	app.worldReady = true;
@@ -45,16 +47,27 @@
 	$effect(() => {
 		world.setSystem(app.current.state);
 		app.activeSights = world.getActiveSights();
-		app.syncSound();
+		// A sight belongs to one system: drop the card when the system changes it away.
+		const open = untrack(() => app.selectedSight);
+		if (open && !app.activeSights.some((s) => s.id === open.id)) app.selectedSight = null;
 	});
 	$effect(() => world.setCompareState(app.compareState.state));
 	$effect(() => world.setCompare(app.compare ? app.split : null));
 	$effect(() => world.setLighting(app.lighting));
+	$effect(() => world.setSeason(app.season));
 	$effect(() => world.setWeather(app.weather));
 	$effect(() => world.setLens(app.lens));
 	$effect(() => world.setTimeSweep(app.timeSweep));
 	$effect(() => world.setFog(app.fog));
 	$effect(() => world.setQuality(app.hq));
+	$effect(() => {
+		void app.systemId;
+		void app.lighting;
+		void app.season;
+		void app.weather;
+		void app.soundOn;
+		app.syncSound(world.rig.pose.viewHeight);
+	});
 	$effect(() => {
 		const id = app.playing;
 		const path = app.paths.find((p) => p.id === id);
@@ -62,12 +75,19 @@
 		else world.rig.stop();
 	});
 
-	let frames = 0, acc = 0;
+	let frames = 0, acc = 0, audioAcc = 0;
 	useTask(
 		(delta) => {
 			const dt = Math.min(delta, 1 / 20);
 			world.update(dt);
 			app.onRenderFrame?.(world.rig.camera, world.terrain, $size.width, $size.height);
+			if (app.soundOn) {
+				audioAcc += dt;
+				if (audioAcc > 0.35) {
+					audioAcc = 0;
+					app.syncSound(world.rig.pose.viewHeight);
+				}
+			}
 			frames++;
 			acc += delta;
 			if (acc > 0.5) { app.fps = Math.round(frames / acc); frames = 0; acc = 0; }

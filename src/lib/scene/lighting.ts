@@ -1,5 +1,3 @@
-import * as THREE from 'three';
-
 // Sun azimuth: 0 = from the south (+z), positive toward east (+x).
 export type LightingId = 'day' | 'golden' | 'overcast' | 'night';
 
@@ -77,9 +75,18 @@ export const LIGHTING: Record<LightingId, LightingPreset> = {
 	}
 };
 
-const cA = new THREE.Color();
-const cB = new THREE.Color();
-const lerpHex = (a: string, b: string, t: number) => `#${cA.set(a).lerp(cB.set(b), t).getHexString()}`;
+// Same result as THREE.Color.set().lerp().getHexString() with colour management on (blend in linear
+// light, write back as sRGB), without importing three.js: the page imports LIGHTING eagerly, and that
+// import used to drag all of three into the first-paint bundle.
+const toLin = (c: number) => (c < 0.04045 ? c * 0.0773993808 : Math.pow(c * 0.9478672986 + 0.0521327014, 2.4));
+const toSrgb = (c: number) => (c < 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 0.41666) - 0.055);
+const channels = (hex: string) => [0, 2, 4].map((i) => toLin(parseInt(hex.slice(1 + i, 3 + i), 16) / 255));
+const lerpHex = (a: string, b: string, t: number) => {
+	const ca = channels(a), cb = channels(b);
+	return `#${ca
+		.map((v, i) => Math.round(Math.max(0, Math.min(1, toSrgb(v + (cb[i] - v) * t))) * 255).toString(16).padStart(2, '0'))
+		.join('')}`;
+};
 const lerpN = (a: number, b: number, t: number) => a + (b - a) * t;
 
 /** Smoothly interpolate between two lighting presets for cinematic time-of-day sweeps. */

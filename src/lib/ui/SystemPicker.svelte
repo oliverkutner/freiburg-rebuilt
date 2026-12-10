@@ -32,7 +32,7 @@
 			<span class="min-w-0">
 				<span class="type-title block truncate">{app.pickerOpen ? 'Freiburg, rebuilt' : active.name}</span>
 				<span class="type-caption hidden truncate text-(--ui-muted-foreground) sm:block">
-					{app.pickerOpen ? 'Same city · six political rule sets' : 'Tap to switch system'}
+					{app.pickerOpen ? `Same city · ${app.systems.length} rule sets` : 'Tap to switch system'}
 				</span>
 			</span>
 		</button>

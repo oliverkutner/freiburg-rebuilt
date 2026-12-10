@@ -9,6 +9,9 @@ const gitignorePath = path.resolve(import.meta.dirname, '.gitignore');
 
 export default defineConfig(
 	includeIgnoreFile(gitignorePath),
+	// Offline bun data-pipeline scripts (OSM/terrain fetch) sit outside the SvelteKit tsconfig and parse
+	// loosely-typed JSON; they are not shipped. Type-aware lint for them would need their own tsconfig.
+	{ ignores: ['scripts/**'] },
 	js.configs.recommended,
 	ts.configs.recommendedTypeChecked,
 	svelte.configs.recommended,

@@ -208,6 +208,28 @@ export function applySystem(u: Universe, rules: SystemRules, seed: number): City
 		setBuilding(st, b, h, roofH, style, R('c', b.id));
 	}
 
+	// 3b. Overlapping footprints must share one fate, or their meshes intersect.
+	const sb = st.buildings, bb = base.buildings;
+	const changed = (i: number) => sb.present[i] !== bb.present[i] || sb.style[i] !== bb.style[i] || Math.abs(sb.wallH[i] - bb.wallH[i]) > 0.5;
+	for (const b of u.buildings) {
+		// A feature (tribune, palace wing, podium) replaces whatever it was laid over.
+		if (sb.present[b.index] && !b.protected && b.underFeatures?.some((f) => sb.present[f])) demolish(st, b, LOT.plaza);
+	}
+	for (const b of u.buildings) {
+		if (b.nestedIn === undefined || b.protected || b.landmark || !sb.present[b.index]) continue;
+		const parent = b.nestedIn;
+		if (!sb.present[parent]) demolish(st, b, sb.lot[parent]);
+		else if (changed(parent)) demolish(st, b, LOT.none); // absorbed into the redeveloped parent
+		else if (changed(b.index)) {
+			// Parent kept as-is: keep the part exactly as it is today too.
+			sb.wallH[b.index] = bb.wallH[b.index];
+			sb.roofH[b.index] = bb.roofH[b.index];
+			sb.style[b.index] = bb.style[b.index];
+			sb.wall.set(bb.wall.subarray(b.index * 3, b.index * 3 + 3), b.index * 3);
+			sb.roof.set(bb.roof.subarray(b.index * 3, b.index * 3 + 3), b.index * 3);
+		}
+	}
+
 	// 4. Green share: add green lots/streets until the target is met, or pave parks until below it.
 	const greenNow = () => greenArea(u, st).total;
 	const target = rules.greenShare * u.discArea;
@@ -345,6 +367,18 @@ function generateProps(u: Universe, st: CityState, p: PropParams) {
 	const R = (...k: (string | number)[]) => rand(p.seed, p.systemId, ...k);
 	const inWater = buildWaterTest(u);
 	const free = (x: number, z: number) => u.inside(x, z) && buildingAt(u, st, x, z) < 0 && !inWater(x, z, 0.5);
+	/** Footprint test: centre plus the four corners of a box (heading rot = atan2(dx, dz)). A centre-only
+	 *  test let car bonnets, lamp arms and camera heads poke through facades. */
+	const freeBox = (x: number, z: number, rot: number, halfLen: number, halfWid: number) => {
+		if (!free(x, z)) return false;
+		const fx = Math.sin(rot), fz = Math.cos(rot);
+		for (const a of [-1, 1])
+			for (const b of [-1, 1]) {
+				const px = x + fx * halfLen * a + fz * halfWid * b, pz = z + fz * halfLen * a - fx * halfWid * b;
+				if (buildingAt(u, st, px, pz) >= 0) return false;
+			}
+		return true;
+	};
 	const base = p.greenShare < 0 ? null : greenArea(u, baselineState0(u));
 	const keepTree = base ? clamp(p.greenShare / Math.max(base.share, 0.01), 0.1, 1) : 1;
 
@@ -377,9 +411,9 @@ function generateProps(u: Universe, st: CityState, p: PropParams) {
 			const side = k % 2 ? 1 : -1;
 			const off = side * (w / 2 + 0.8);
 			const lx = x + nx * off, lz = z + nz * off;
-			if (free(lx, lz) && offRoad(lx, lz, 0.3) && occ.place(lx, lz, 0.6)) lamps.push({ id: `l${r.index}-${k}`, x: lx, z: lz, rot: ang, s: 1, c: 0 });
+			if (freeBox(lx, lz, ang, 0.8, 0.25) && offRoad(lx, lz, 0.3) && occ.place(lx, lz, 0.6)) lamps.push({ id: `l${r.index}-${k}`, x: lx, z: lz, rot: ang, s: 1, c: 0 });
 			const cx = x - nx * off, cz = z - nz * off;
-			if (k % 2 === 0 && R('cam', r.index, k) < p.surveillance * 0.9 && free(cx, cz) && offRoad(cx, cz, 0.3) && occ.place(cx, cz, 0.6))
+			if (k % 2 === 0 && R('cam', r.index, k) < p.surveillance * 0.9 && freeBox(cx, cz, ang, 0.9, 0.2) && offRoad(cx, cz, 0.3) && occ.place(cx, cz, 0.6))
 				cameras.push({ id: `c${r.index}-${k}`, x: cx, z: cz, rot: ang + (side > 0 ? Math.PI : 0), s: 1, c: 0 });
 		});
 	}
@@ -390,7 +424,7 @@ function generateProps(u: Universe, st: CityState, p: PropParams) {
 
 	// 2. Real (OSM) trees, unless the system paved over them or widened a road through them.
 	u.trees.forEach(([x, z], i) => {
-		if (rand('osm-tree', i) < keepTree && !inPalaceParterre(x, z) && free(x, z) && offRoad(x, z, 0.5) && occ.place(x, z, 1.2))
+		if (rand('osm-tree', i) < keepTree && !inPalaceParterre(x, z) && freeBox(x, z, 0, 0.45, 0.45) && offRoad(x, z, 0.5) && occ.place(x, z, 1.2))
 			trees.push({ id: `t${i}`, x, z, rot: rand('tr', i) * 6.28, s: 0.8 + rand('ts', i) * 0.5, c: Math.floor(rand('tc', i) * 4) });
 	});
 
@@ -403,7 +437,7 @@ function generateProps(u: Universe, st: CityState, p: PropParams) {
 				for (const side of [-1, 1]) {
 					const off = surf === SURFACE.green ? side * w * 0.25 : side * (w / 2 + 2.5);
 					const tx = x + nx * off, tz = z + nz * off;
-					if (R('av', r.index, k, side) < p.avenue && !inPalaceParterre(tx, tz) && free(tx, tz) && (surf === SURFACE.green || offRoad(tx, tz, 1)) && occ.place(tx, tz, 2.2))
+					if (R('av', r.index, k, side) < p.avenue && !inPalaceParterre(tx, tz) && freeBox(tx, tz, 0, 0.45, 0.45) && (surf === SURFACE.green || offRoad(tx, tz, 1)) && occ.place(tx, tz, 2.2))
 						trees.push({ id: `a${r.index}-${k}-${side}`, x: tx, z: tz, rot: R('avr', r.index, k) * 6.28, s: 0.75 + 0.3 * R('avs', r.index, k, side), c: Math.floor(R('avc', r.index, k) * 4) });
 				}
 			});
@@ -417,7 +451,7 @@ function generateProps(u: Universe, st: CityState, p: PropParams) {
 			const [x, z] = b.ring[Math.floor(R('lt', b.id, k) * b.ring.length)];
 			const t = 0.25 + 0.6 * R('ltt', b.id, k);
 			const tx = b.centroid[0] + (x - b.centroid[0]) * t, tz = b.centroid[1] + (z - b.centroid[1]) * t;
-			if (pointInPoly(tx, tz, b.ring) && !inPalaceParterre(tx, tz) && free(tx, tz) && occ.place(tx, tz, 2))
+			if (pointInPoly(tx, tz, b.ring) && !inPalaceParterre(tx, tz) && freeBox(tx, tz, 0, 0.45, 0.45) && occ.place(tx, tz, 2))
 				trees.push({ id: `g${b.index}-${k}`, x: tx, z: tz, rot: R('lr', b.id, k) * 6.28, s: 0.7 + 0.5 * R('ls', b.id, k), c: Math.floor(R('lc', b.id, k) * 4) });
 		}
 	}
@@ -467,7 +501,7 @@ function generateProps(u: Universe, st: CityState, p: PropParams) {
 				const jx = gx + (rand('wt-x', gi, gx, gz) - 0.5) * 9.5;
 				const jz = gz + (rand('wt-z', gi, gx, gz) - 0.5) * 9.5;
 				if (!pointInPoly(jx, jz, gp.ring)) continue;
-				if (!free(jx, jz) || !keepClear(jx, jz) || !clearOfPaths(jx, jz)) continue;
+				if (!freeBox(jx, jz, 0, 0.45, 0.45) || !keepClear(jx, jz) || !clearOfPaths(jx, jz)) continue;
 				if (!occ.place(jx, jz, 3.8)) continue;
 				trees.push({
 					id: `w${gi}-${Math.round(gx)}-${Math.round(gz)}`,
@@ -484,7 +518,7 @@ function generateProps(u: Universe, st: CityState, p: PropParams) {
 		const ang = (k / 10) * Math.PI * 2;
 		const dist = 16 + (k % 3) * 5;
 		const tx = 418 + Math.cos(ang) * dist, tz = 236 + Math.sin(ang) * dist;
-		if (free(tx, tz) && clearOfPaths(tx, tz) && occ.place(tx, tz, 3.2)) {
+		if (freeBox(tx, tz, 0, 0.45, 0.45) && clearOfPaths(tx, tz) && occ.place(tx, tz, 3.2)) {
 			trees.push({ id: `kg-${k}`, x: tx, z: tz, rot: k * 1.1, s: 1.05 + (k % 3) * 0.14, c: k % 4 });
 		}
 	}
@@ -492,7 +526,7 @@ function generateProps(u: Universe, st: CityState, p: PropParams) {
 	// 5. Kerbside parking, only in the strip the street profile reserves for it, never near junctions.
 	const placeCar = (x: number, z: number, ang: number) => {
 		const fx = Math.sin(ang) * 1.15, fz = Math.cos(ang) * 1.15;
-		if (!free(x + fx, z + fz) || !free(x - fx, z - fz)) return false;
+		if (!freeBox(x, z, ang, 2.15, 0.85)) return false;
 		if (!occ.free(x + fx, z + fz, 1.15) || !occ.free(x - fx, z - fz, 1.15)) return false;
 		occ.place(x + fx, z + fz, 1.15);
 		occ.place(x - fx, z - fz, 1.15);
@@ -528,7 +562,12 @@ function generateProps(u: Universe, st: CityState, p: PropParams) {
 	for (const r of roads)
 		if (st.features.includes('parade-boulevard') && r.name === 'Kaiser-Joseph-Straße')
 			along(r.pts, 16, (x, z, nx, nz, ang, k) => {
-				for (const side of [-1, 1]) banners.push({ id: `b${r.index}-${k}-${side}`, x: x + nx * side * 27, z: z + nz * side * 27, rot: ang, s: 1, c: 0 });
+				for (const side of [-1, 1]) {
+					const bx = x + nx * side * 27, bz = z + nz * side * 27;
+					// Banners line the 60 m parade; skip any spot that lands in a kept building, water or a cross street.
+					if (freeBox(bx, bz, ang, 0.2, 0.2) && offRoad(bx, bz, 0.5) && occ.place(bx, bz, 0.6))
+						banners.push({ id: `b${r.index}-${k}-${side}`, x: bx, z: bz, rot: ang, s: 1, c: 0 });
+				}
 			});
 
 	// Fences around urban parks when surveillance is high; split into ≤10 m segments to follow terrain.

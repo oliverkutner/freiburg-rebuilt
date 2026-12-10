@@ -175,9 +175,9 @@ class FogOfWarEffect extends Effect {
 	override update(_r: THREE.WebGLRenderer, input: THREE.WebGLRenderTarget) {
 		const c = this.cam;
 		this.inv.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse).invert();
-		this.uniforms.get('uInvViewProj')!.value.copy(this.inv);
+		(this.uniforms.get('uInvViewProj')!.value as THREE.Matrix4).copy(this.inv);
 		this.uniforms.get('uMpp')!.value = (c.top - c.bottom) / c.zoom / Math.max(1, input.height);
-		c.getWorldDirection(this.uniforms.get('uCamDir')!.value);
+		c.getWorldDirection(this.uniforms.get('uCamDir')!.value as THREE.Vector3);
 	}
 	set paper(color: THREE.ColorRepresentation) {
 		// Paper is compared with scene colours before tone mapping: linear.

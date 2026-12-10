@@ -144,14 +144,14 @@ export class Agents {
 		const body = new THREE.BoxGeometry(1.7, 0.75, 4.3).translate(0, 0.55, 0);
 		const cabin = new THREE.BoxGeometry(1.5, 0.6, 2.3).translate(0, 1.2, -0.2);
 		const std = (c: string) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.55, flatShading: true });
-		this.carMesh = new THREE.InstancedMesh(mergeGeometries([body, cabin])!, std('#ffffff'), 800);
+		this.carMesh = new THREE.InstancedMesh(mergeGeometries([body, cabin]), std('#ffffff'), 800);
 		// Warm-white front headlights & crimson rear taillights that glow automatically at Golden Hour & Night.
 		const lightsGeo = mergeGeometries([
 			vBox(0.38, 0.24, 0.16, -0.56, 0.58, 2.18, '#fff4cf'),
 			vBox(0.38, 0.24, 0.16, 0.56, 0.58, 2.18, '#fff4cf'),
 			vBox(0.42, 0.22, 0.14, -0.56, 0.6, -2.18, '#ff2d24'),
 			vBox(0.42, 0.22, 0.14, 0.56, 0.6, -2.18, '#ff2d24')
-		])!;
+		]);
 		this.carLightsMesh = new THREE.InstancedMesh(lightsGeo, carLightsMaterial(), 800);
 
 		const person = new THREE.CapsuleGeometry(0.32, 1.1, 2, 6).translate(0, 0.9, 0).scale(1.5, 1.5, 1.5);
@@ -164,7 +164,7 @@ export class Agents {
 			vBox(2.65, 1.42, 10.1, 0, 2.7, 0, '#f3f1eb'), // crisp white upper cabin band
 			vBox(2.68, 0.34, 10.12, 0, 3.44, 0, '#c82628'), // crimson roof cantrail stripe
 			vBox(2.24, 0.32, 8.6, 0, 3.74, 0, '#363b42') // charcoal rooftop equipment pod
-		])!;
+		]);
 		const tramWinGeo = new THREE.BoxGeometry(2.7, 1.08, 9.2).translate(0, 2.66, 0);
 		this.tramMesh = new THREE.InstancedMesh(
 			tramHullGeo,

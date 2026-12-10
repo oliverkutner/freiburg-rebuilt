@@ -269,7 +269,7 @@ const patched = new WeakMap<THREE.Material, TerrainMode>();
 function patchMaterial<M extends THREE.Material>(mat: M, mode: TerrainMode): M {
 	const had = patched.get(mat);
 	if (had === mode) return mat;
-	if (had) mat = mat.clone() as M; // shared by objects that follow the ground differently
+	if (had) mat = mat.clone(); // shared by objects that follow the ground differently
 	const prev = mat.onBeforeCompile.bind(mat);
 	const prevKey = mat.customProgramCacheKey.bind(mat);
 	mat.onBeforeCompile = (s, r) => {
@@ -291,7 +291,7 @@ export function applyTerrain(root: THREE.Object3D, terrain: Terrain) {
 	root.traverse((o) => {
 		const mesh = o as THREE.Mesh;
 		if (!mesh.isMesh) return;
-		let mode: TerrainMode = o.userData.terrain ?? ((o as THREE.InstancedMesh).isInstancedMesh ? 'instance' : 'vertex');
+		let mode: TerrainMode = (o.userData.terrain as TerrainMode | undefined) ?? ((o as THREE.InstancedMesh).isInstancedMesh ? 'instance' : 'vertex');
 		for (let p = o.parent; p && mode !== 'none'; p = p.parent) if (p.userData.terrain === 'none') mode = 'none';
 		if (mode === 'none') return;
 		mesh.material = Array.isArray(mesh.material) ? mesh.material.map((m) => patchMaterial(m, mode)) : patchMaterial(mesh.material, mode);

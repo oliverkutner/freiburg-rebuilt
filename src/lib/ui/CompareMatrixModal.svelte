@@ -30,12 +30,13 @@
 			class="panel relative z-10 flex max-h-[86dvh] w-full max-w-4xl flex-col overflow-hidden"
 			role="dialog"
 			aria-modal="true"
-			aria-label="Compare all six political systems"
+			aria-labelledby="matrix-title"
 			tabindex="-1"
+			{@attach (el: HTMLElement) => el.focus()}
 		>
 			<div class="flex items-center justify-between gap-3 border-b border-(--ui-border) px-4 py-3">
 				<div>
-					<h2 class="type-title">Compare all six political systems</h2>
+					<h2 id="matrix-title" class="type-title">Compare all {app.scenarioCount} scenarios</h2>
 					<p class="type-caption text-(--ui-muted-foreground)">Click any row to switch the 3D city immediately · illustrative model based on stated rules</p>
 				</div>
 				<button
@@ -75,7 +76,14 @@
 									<div class="flex items-center gap-2">
 										<span class="h-6 w-1 shrink-0 rounded-full" style:background={r.accent}></span>
 										<div class="min-w-0">
-											<div class="type-body font-semibold">{r.name}</div>
+											<!-- Click bubbles to the row handler; the button gives keyboard users a target. -->
+											<button
+												type="button"
+												class="focus-ring type-body cursor-pointer rounded text-left font-semibold"
+												aria-current={active || undefined}
+											>
+												{r.name}
+											</button>
 											<div class="type-caption truncate text-(--ui-muted-foreground)">{r.precedent}</div>
 										</div>
 									</div>

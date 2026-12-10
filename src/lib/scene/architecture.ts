@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { pointInPoly, principalAxis, segDist } from '#lib/engine/geo.ts';
+import { buildingAt } from '#lib/engine/engine.ts';
+import { pointInPoly, principalAxis, SegmentGrid, segDist } from '#lib/engine/geo.ts';
 import { rand } from '#lib/engine/rng.ts';
 import type { Building, CityState, Vec2 } from '#lib/engine/types.ts';
-import { STYLE } from '#lib/engine/types.ts';
+import { STYLE, SURFACE } from '#lib/engine/types.ts';
 import type { Universe } from '#lib/engine/universe.ts';
 import { roofPitchSpec } from './buildings';
 import { CUSTOM_MONUMENT_IDS } from './monuments';
@@ -212,7 +213,7 @@ function createHelicopter(accentColor: string, layer: number) {
 			new THREE.BoxGeometry(2.4, 2.0, 5.2).translate(0, 1.3, 0),
 			new THREE.BoxGeometry(0.65, 0.65, 5.4).translate(0, 1.5, -4.6),
 			new THREE.BoxGeometry(0.4, 1.8, 1.2).translate(0, 2.2, -7.0)
-		])!,
+		]),
 		bodyMat
 	);
 	const cockpit = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.2, 1.9).translate(0, 1.45, 2.1), glassMat);
@@ -221,7 +222,7 @@ function createHelicopter(accentColor: string, layer: number) {
 			new THREE.BoxGeometry(0.22, 0.22, 4.4).translate(-1.25, 0.15, 0.2),
 			new THREE.BoxGeometry(0.22, 0.22, 4.4).translate(1.25, 0.15, 0.2),
 			new THREE.BoxGeometry(0.35, 0.8, 0.35).translate(0, 2.6, 0)
-		])!,
+		]),
 		darkMat
 	);
 	const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.3, 6, 5).translate(0, 3.2, -7.0), beaconMat);
@@ -246,6 +247,66 @@ interface BuiltArch {
 	sights: UniqueSight[];
 	helipads: [number, number, number][];
 	heliAccent: string;
+}
+
+const tramGrids = new WeakMap<Universe, SegmentGrid>();
+function tramGrid(u: Universe) {
+	let g = tramGrids.get(u);
+	if (!g) {
+		g = new SegmentGrid(25);
+		u.trams.forEach((t, i) => {
+			for (let k = 1; k < t.length; k++) g!.add(t[k - 1], t[k], i);
+		});
+		tramGrids.set(u, g);
+	}
+	return g;
+}
+
+/**
+ * Nearest spot to (x, z) where a rotated halfL × halfW footprint is clear of standing buildings, tram
+ * tracks, car carriageways and water. Hand-picked coordinates are only a wish: the city under them
+ * changes per system and seed, and a fixed spot put the GDR walk-ups on the tram line and the
+ * capitalist garage through a street block. Falls back to the wish if nothing within maxR is clear.
+ */
+function siteFor(
+	u: Universe, st: CityState, taken: readonly UniqueSight[],
+	x: number, z: number, halfL: number, halfW: number, rot = 0, maxR = 140
+): [number, number] {
+	const trams = tramGrid(u);
+	const cs = Math.cos(rot), sn = Math.sin(rot);
+	// Small modelled landmarks (city gates, Kaufhaus, fountain) overhang their footprints and need breathing
+	// room. The Münster's footprint already covers its model, and the Münster sights sit on its square.
+	const monuments = Object.entries(u.landmarks).flatMap(([k, l]) => (l && k !== 'muenster' ? [l] : []));
+	const pointClear = (px: number, pz: number) => {
+		if (!u.inside(px, pz) || buildingAt(u, st, px, pz) >= 0) return false;
+		if (monuments.some((l) => Math.hypot(px - l.x, pz - l.z) < 30)) return false;
+		if (st.tramKept && trams.nearest(px, pz, 6).d < 4.5) return false;
+		let blocked = false;
+		u.roadGrid.forEachNear(px, pz, 20, (d, owner) => {
+			if (!blocked && st.roads.car[owner] && st.roads.surface[owner] !== SURFACE.removed && d < st.roads.width[owner] / 2 + 1) blocked = true;
+		});
+		if (blocked) return false;
+		return !u.water.some((w) => w.ring && pointInPoly(px, pz, w.ring));
+	};
+	const reach = Math.hypot(halfL, halfW);
+	const clear = (cx: number, cz: number) => {
+		// Keep clear of sights this system already placed (the sail had drifted into the torus plaza).
+		if (taken.some((s) => Math.hypot(cx - s.x, cz - s.z) < s.radius + reach * 0.6)) return false;
+		// 3 m sampling: coarser steps let a neighbour's corner slip between samples.
+		for (let a = -halfL; a <= halfL + 0.01; a += Math.min(3, halfL))
+			for (let b = -halfW; b <= halfW + 0.01; b += Math.min(3, halfW))
+				if (!pointClear(cx + a * cs + b * sn, cz - a * sn + b * cs)) return false;
+		return true;
+	};
+	for (let r = 0; r <= maxR; r += 5) {
+		const n = r === 0 ? 1 : Math.ceil((2 * Math.PI * r) / 5);
+		for (let i = 0; i < n; i++) {
+			const t = (i / n) * Math.PI * 2;
+			const cx = x + Math.cos(t) * r, cz = z + Math.sin(t) * r;
+			if (clear(cx, cz)) return [cx, cz];
+		}
+	}
+	return [x, z];
 }
 
 function buildSystemArchitecture(u: Universe, st: CityState, terrain: Terrain, layer: number): BuiltArch {
@@ -345,8 +406,12 @@ function buildSystemArchitecture(u: Universe, st: CityState, terrain: Terrain, l
 		});
 
 		// C. Iconic Sail-Profile Luxury Hotel Tower (Burj Al Arab–inspired curving sail with cantilevered VIP helipad!).
-		const sx = -456, sz = -98;
-		const sg = terrain.heightAt(sx, sz);
+		// The megaproject podium fills the whole cleared zone, so the sail stands on its roof (like the
+		// spire) instead of on the tram line beside it. Without a podium, find clear ground.
+		const podium = u.buildings.find((b) => b.id === 'feature/mega-podium');
+		const onPodium = !!podium && !!st.buildings.present[podium.index];
+		const [sx, sz] = onPodium ? ([-440, -56] as const) : siteFor(u, st, sights, -456, -98, 14, 13);
+		const sg = terrain.heightAt(sx, sz) + (onPodium ? st.buildings.wallH[podium.index] : 0);
 		for (let k = 0; k < 10; k++) {
 			const f = k / 9;
 			const bow = Math.sin(f * Math.PI) * 9.5;
@@ -403,7 +468,7 @@ function buildSystemArchitecture(u: Universe, st: CityState, terrain: Terrain, l
 		const [px1, pz1] = mFrame.toWorld(-10, 29);
 		B.add('mega-marble', box(78, 0.35, 11, px1, mgM + 0.04, pz1, mFrame.angle), '#f2ede2', { roughness: 0.35 }, 'facade', 0.45, false);
 		B.add('mega-water', box(68, 0.25, 5.4, px1, mgM + 0.26, pz1, mFrame.angle), '#29b4b4', { roughness: 0.12, metalness: 0.35 }, 'glass', 0.85, false);
-		const [wx, wz] = mFrame.toWorld(-48, 28);
+		const [wx, wz] = siteFor(u, st, sights, ...mFrame.toWorld(-48, 28), 8.5, 5.5, mFrame.angle, 30);
 		B.add('mega-glass', box(15, 5.2, 9.5, wx, mgM, wz, mFrame.angle), '#a4cedb', { metalness: 0.55, roughness: 0.18 }, 'glass', 1.0);
 		B.add('mega-gold', box(16.2, 0.65, 10.6, wx, mgM + 5.1, wz, mFrame.angle), '#e2bd5d', { metalness: 0.65, roughness: 0.28 }, 'accent', 1.05);
 		for (const [lx2, lz2] of [[-58, -24], [-58, 24], [-18, -28], [26, -28], [32, 26], [-22, 36]] as const) {
@@ -466,7 +531,8 @@ function buildSystemArchitecture(u: Universe, st: CityState, terrain: Terrain, l
 		}
 
 		// Multi-Deck Exposed Concrete Parking Garage Podium (unmistakable Houston car-first typology!).
-		const gx = -125, gz = -245;
+		// Footprint includes the helical ramp drum on the +x side.
+		const [gx, gz] = siteFor(u, st, sights, -125, -245, 30, 13);
 		const gg = terrain.heightAt(gx, gz);
 		for (let deck = 0; deck < 6; deck++) {
 			const dy = gg + deck * 3.2;
@@ -510,7 +576,7 @@ function buildSystemArchitecture(u: Universe, st: CityState, terrain: Terrain, l
 		}
 
 		// Münster Transformation: Monetized Heritage Tourist Hub.
-		const [tx, tz] = mFrame.toWorld(-18, 27);
+		const [tx, tz] = siteFor(u, st, sights, ...mFrame.toWorld(-18, 27), 10, 5, mFrame.angle, 30);
 		const tg = terrain.heightAt(tx, tz);
 		B.add('corp-glass', box(18, 4.6, 8.5, tx, tg, tz, mFrame.angle), '#7ca2b8', { metalness: 0.4, roughness: 0.2 }, 'glass', 0.95);
 		B.add('corp-dark', box(19, 0.6, 9.4, tx, tg + 4.5, tz, mFrame.angle), '#383e47', { metalness: 0.5, roughness: 0.4 });
@@ -591,14 +657,22 @@ function buildSystemArchitecture(u: Universe, st: CityState, terrain: Terrain, l
 		});
 
 		// C. Khrushchyovka 5-Storey Standardized Linear Walk-Up Courtyard Block (1958–1965 mass housing typology!).
-		const kx = -95, kz = 195;
+		// Two bars in a row along the parade, on the west/east side nearest the original wish point, so the
+		// estate lines the boulevard beside the tram instead of straddling it.
+		const wish: Vec2 = [-95, 195];
+		const along = (wish[0] - nK[0]) * ux + (wish[1] - nK[1]) * uz;
+		const kSide = Math.sign((wish[0] - nK[0]) * nx + (wish[1] - nK[1]) * nz) || 1;
+		const [kx, kz] = siteFor(u, st, sights, nK[0] + ux * along + nx * kSide * 13.5, nK[1] + uz * along + nz * kSide * 13.5, 48, 6.5, kAng, 70);
 		const kg = terrain.heightAt(kx, kz);
-		for (const offset of [-14, 14]) {
-			B.add('gdr-khrush', box(44, 16.5, 11.5, kx, kg - 1, kz + offset, 0.18), '#c9c4ba', { roughness: 0.9 }, 'facade', 0.42);
+		for (const offset of [-25, 25]) {
+			const bx = kx + ux * offset, bz = kz + uz * offset;
+			B.add('gdr-khrush', box(44, 16.5, 11.5, bx, kg - 1, bz, kAng), '#c9c4ba', { roughness: 0.9 }, 'facade', 0.42);
 			// Stark horizontal flat roof parapet + 3 bare recessed concrete stairwell entries (classic 5-storey no-elevator walk-up!).
-			B.add('gdr-concrete', box(44.4, 0.7, 11.9, kx, kg + 15.4, kz + offset, 0.18), '#a9a59d', { roughness: 0.92 });
+			B.add('gdr-concrete', box(44.4, 0.7, 11.9, bx, kg + 15.4, bz, kAng), '#a9a59d', { roughness: 0.92 });
 			for (const ex of [-14, 0, 14]) {
-				B.add('gdr-glass', box(2.4, 14.5, 0.5, kx + ex, kg + 0.5, kz + offset + 5.8, 0.18), '#3b4854', { roughness: 0.3 }, 'window', 0.7, false);
+				// Stairwells face the parade (toward the tram axis).
+				const sx = bx + ux * ex - nx * kSide * 5.8, sz = bz + uz * ex - nz * kSide * 5.8;
+				B.add('gdr-glass', box(2.4, 14.5, 0.5, sx, kg + 0.5, sz, kAng), '#3b4854', { roughness: 0.3 }, 'window', 0.7, false);
 			}
 		}
 		sights.push({
@@ -606,7 +680,7 @@ function buildSystemArchitecture(u: Universe, st: CityState, terrain: Terrain, l
 			name: 'Khrushchyovka 5-Storey Walk-Up Estate',
 			typology: 'Khrushchyovka · Industrial Mass Housing',
 			precedent: 'Soviet K-7 / GDR Q3A 5-Storey Walk-Ups (1958–1965)',
-			x: kx, z: kz, radius: 30, height: 17,
+			x: kx, z: kz, radius: 34, height: 17,
 			whyBuilt: 'To end severe post-war housing shortages fast, planners abandoned Stalinist ornament for low-cost 5-storey blocks — the maximum height allowed without elevators.',
 			architecture: 'Parallel bare precast-panel walk-up bars with flat roofs, zero facade ornament, identical ribbon windows, and communal courtyard lawns.'
 		});
@@ -1092,6 +1166,8 @@ export class SystemArchitecture {
 	private prev: BuiltArch | null = null;
 	private elapsed = Infinity;
 	private heli: ReturnType<typeof createHelicopter> | null = null;
+	/** Uncached sandbox builds; freed as soon as they are neither active nor fading out. */
+	private transient = new Set<BuiltArch>();
 
 	constructor(private u: Universe, private terrain: Terrain, private layer: number) {
 		this.group.userData.terrain = 'none';
@@ -1112,26 +1188,40 @@ export class SystemArchitecture {
 		let next = isCustom ? undefined : this.cache.get(key);
 		if (!next) {
 			next = buildSystemArchitecture(this.u, st, this.terrain, this.layer);
-			if (!isCustom) this.cache.set(key, next);
+			if (isCustom) this.transient.add(next);
+			else this.cache.set(key, next);
 			this.group.add(next.group);
 		}
 		this.active = next;
 		this.active.group.visible = true;
 		this.elapsed = instant ? TRANSITION_SECONDS + 1 : 0;
 		if (instant) {
-			if (this.prev && this.prev !== this.active) {
-				this.prev.group.visible = false;
-				if (isCustom) this.group.remove(this.prev.group);
-			}
+			if (this.prev && this.prev !== this.active) this.prev.group.visible = false;
 			this.active.group.scale.set(1, 1, 1);
 			this.prev = null;
 		}
+		this.reapTransient();
 		// Lazy-create animated helicopter whenever the active system has rooftop helipads.
 		if (next.helipads.length > 0 && !this.heli) {
 			this.heli = createHelicopter(next.heliAccent, this.layer);
 			this.group.add(this.heli.group);
 		}
 		if (this.heli) this.heli.group.visible = next.helipads.length > 0;
+	}
+
+	/** Dispose sandbox builds that are no longer on screen (each slider tick makes a new one). */
+	private reapTransient() {
+		for (const b of this.transient) {
+			if (b === this.active || b === this.prev) continue;
+			this.group.remove(b.group);
+			b.group.traverse((o) => {
+				if (o instanceof THREE.Mesh) {
+					(o.geometry as THREE.BufferGeometry).dispose();
+					for (const m of Array.isArray(o.material) ? o.material : [o.material]) (m as THREE.Material).dispose();
+				}
+			});
+			this.transient.delete(b);
+		}
 	}
 
 	update(dt: number, simTime = 0) {
@@ -1146,7 +1236,10 @@ export class SystemArchitecture {
 				const s = 1 - t;
 				this.prev.group.scale.set(1, Math.max(0.001, s), 1);
 				this.prev.group.visible = s > 0.01;
-				if (t >= 1) this.prev = null;
+				if (t >= 1) {
+					this.prev = null;
+					this.reapTransient();
+				}
 			}
 		}
 

@@ -95,6 +95,10 @@ export interface Building {
 	mainRoadDist: number;
 	mainRoad: number;
 	kjsDist: number;
+	/** OSM part mostly (≥50%) inside a larger OSM footprint (e.g. a building:part); follows that building's fate. */
+	nestedIn?: number;
+	/** Feature buildings (tribunes, palace wings, podium) that cover ≥20% of this footprint. */
+	underFeatures?: number[];
 }
 
 export interface Road {
