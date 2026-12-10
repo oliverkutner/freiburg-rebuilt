@@ -1,0 +1,18 @@
+{
+	"id": "absolute-monarchy",
+	"name": "Absolute monarchy",
+	"shortDescription": "Court palace & baroque axis",
+	"description": "One ruler commissions the city as a stage for the court. A three-winged palace rises on the northern edge, and a formal garden axis is cut south through the blocks so that the Münster becomes its visual end point. New buildings follow a single baroque order with matching eaves heights, slate mansard roofs and pale plaster. Most medieval houses survive as long as they do not block the axis. Traffic is light and there are no trams.",
+	"realWorldPrecedent": "Karlsruhe (1715) & Versailles",
+	"accentColor": "#c9a227",
+	"heritageProtection": 0.7,
+	"redevelopmentRate": 0.5,
+	"maxBuildingHeight": 26,
+	"densityMultiplier": 0.9,
+	"architectureStyle": "baroque-axis",
+	"roadPolicy": { "carLanes": 2, "parkingShare": 0.05, "tramKept": false, "pedestrianZones": true },
+	"greenShare": 0.2,
+	"landmarkFate": { "muenster": "centerpiece" },
+	"publicSpaceSurveillance": 0.3,
+	"signatureFeatures": ["palace-axis"]
+}

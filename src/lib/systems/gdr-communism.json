@@ -1,0 +1,18 @@
+{
+	"id": "gdr-communism",
+	"name": "State socialism (GDR)",
+	"shortDescription": "Plattenbau blocks & parade axis",
+	"description": "A central plan treats housing as an industrial product. Much of the old fabric is replaced by prefabricated panel blocks of five, six or eleven storeys with generous open space between them, and Kaiser-Joseph-Straße is widened into a sixty-metre parade boulevard with reviewing stands. Trams stay as the backbone of transport and private cars are rare. Churches are not demolished in this model but repurposed, and a dense network of cameras and fences marks public space.",
+	"realWorldPrecedent": "Karl-Marx-Allee (Berlin) & Halle-Neustadt",
+	"accentColor": "#b23a2e",
+	"heritageProtection": 0.3,
+	"redevelopmentRate": 0.7,
+	"maxBuildingHeight": 45,
+	"densityMultiplier": 1.5,
+	"architectureStyle": "plattenbau",
+	"roadPolicy": { "carLanes": 6, "parkingShare": 0.08, "tramKept": true, "pedestrianZones": true },
+	"greenShare": 0.17,
+	"landmarkFate": { "muenster": "repurposed", "kaufhaus": "repurposed" },
+	"publicSpaceSurveillance": 0.65,
+	"signatureFeatures": ["parade-boulevard"]
+}

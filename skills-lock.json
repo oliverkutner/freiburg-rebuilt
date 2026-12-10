@@ -1,0 +1,19 @@
+{
+  "skills": {
+    "emil-design-eng": {
+      "commit": "5eb02f79fddaeb6599f0a7c793048022ea60c636",
+      "computedHash": "e66673cbf9a0bb6e215828f31f5e090a1e98ba61ae9bb69adfdaf1e4a3c0b859",
+      "skillPath": "skills/emil-design-eng/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github"
+    },
+    "ui-sdk": {
+      "commit": "7213cd402c7b42982bacd6d87ee654f97788a92f",
+      "computedHash": "5538091cb01d665527d95b848318c7653bce8dcbda85875660f8fe1286ca4c27",
+      "skillPath": "packages/core/skills/ui-sdk/SKILL.md",
+      "source": "vercel-labs/ui",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

@@ -1,0 +1,18 @@
+{
+	"id": "unregulated-capitalism",
+	"name": "Unregulated capitalism",
+	"shortDescription": "No zoning, high-rises & car-first",
+	"description": "Without zoning or heritage law, every plot is worth what the most profitable building on it would earn. Most historic houses are replaced, a cluster of office towers grows on the cheaper land west of the ring road, and the pedestrian zone is reopened to cars because shops want drive-up customers. The tram is dropped for lack of a private operator, wide roads and parking take the space, and only parks that someone pays for survive. The Münster stays because it draws tourists.",
+	"realWorldPrecedent": "Houston & 1960s US urban renewal",
+	"accentColor": "#d49a17",
+	"heritageProtection": 0.12,
+	"redevelopmentRate": 0.6,
+	"maxBuildingHeight": 220,
+	"densityMultiplier": 2.6,
+	"architectureStyle": "glass-tower",
+	"roadPolicy": { "carLanes": 6, "parkingShare": 0.9, "tramKept": false, "pedestrianZones": false },
+	"greenShare": 0.03,
+	"landmarkFate": { "muenster": "kept", "martinstor": "demolished", "kaufhaus": "repurposed" },
+	"publicSpaceSurveillance": 0.35,
+	"signatureFeatures": ["skyline-cluster"]
+}

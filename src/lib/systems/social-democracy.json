@@ -1,0 +1,18 @@
+{
+	"id": "social-democracy",
+	"name": "Social democracy",
+	"shortDescription": "Regulated infill, heritage & trams",
+	"description": "Planning is negotiated between a regulated market and an elected city council. Strict heritage law keeps almost every listed building, new construction stays below the Münster's eaves, and the old town remains a pedestrian zone served by trams. Growth happens as modest infill, pocket parks replace some backyard garages, and kerb parking is rationed. This is the closest of the six models to Freiburg as it exists today.",
+	"realWorldPrecedent": "Freiburg, Vienna & Copenhagen",
+	"accentColor": "#3f6fb0",
+	"heritageProtection": 0.97,
+	"redevelopmentRate": 0.08,
+	"maxBuildingHeight": 30,
+	"densityMultiplier": 1.1,
+	"architectureStyle": "current",
+	"roadPolicy": { "carLanes": 2, "parkingShare": 0.22, "tramKept": true, "pedestrianZones": true },
+	"greenShare": 0.255,
+	"landmarkFate": {},
+	"publicSpaceSurveillance": 0.05,
+	"signatureFeatures": []
+}

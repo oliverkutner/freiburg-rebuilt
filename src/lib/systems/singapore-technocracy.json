@@ -1,0 +1,18 @@
+{
+	"id": "singapore-technocracy",
+	"name": "Technocracy (Singapore)",
+	"shortDescription": "Dense green towers & low-car",
+	"description": "A planning authority with a fifty-year horizon owns most of the land and builds dense public housing with green roofs and terraces. Conservation areas protect a large part of the historic core, but everything else is rebuilt taller. Car ownership is made expensive, so parking almost disappears, while the tram and pedestrian streets are kept. Residential streets become green corridors lined with trees, which pushes the green share far above today's level. Public space is orderly and closely monitored.",
+	"realWorldPrecedent": "Singapore HDB & 'City in Nature'",
+	"accentColor": "#2e8b57",
+	"heritageProtection": 0.6,
+	"redevelopmentRate": 0.6,
+	"maxBuildingHeight": 140,
+	"densityMultiplier": 2.2,
+	"architectureStyle": "modernist-green",
+	"roadPolicy": { "carLanes": 3, "parkingShare": 0.05, "tramKept": true, "pedestrianZones": true },
+	"greenShare": 0.35,
+	"landmarkFate": {},
+	"publicSpaceSurveillance": 0.55,
+	"signatureFeatures": ["green-corridors"]
+}

@@ -1,0 +1,18 @@
+{
+	"id": "dubai-autocracy",
+	"name": "Autocratic megaproject",
+	"shortDescription": "Supertall showcase & 8-lane roads",
+	"description": "A ruling family and its development companies plan the city as an investment showcase. A supertall tower on a retail podium becomes the new landmark, a skyline of glass towers spreads across the western blocks, and main roads grow to eight lanes. Heritage is kept selectively: the Münster is restored and floodlit as a centrepiece, but most of the old town is redeveloped. Green space is limited to irrigated lawns, the tram stays as a showcase line, and surveillance cameras cover nearly every street.",
+	"realWorldPrecedent": "Downtown Dubai & Burj Khalifa",
+	"accentColor": "#0f8a7e",
+	"heritageProtection": 0.18,
+	"redevelopmentRate": 0.65,
+	"maxBuildingHeight": 350,
+	"densityMultiplier": 3,
+	"architectureStyle": "glass-tower",
+	"roadPolicy": { "carLanes": 8, "parkingShare": 0.6, "tramKept": true, "pedestrianZones": false },
+	"greenShare": 0.06,
+	"landmarkFate": { "muenster": "centerpiece" },
+	"publicSpaceSurveillance": 0.85,
+	"signatureFeatures": ["megaproject", "skyline-cluster"]
+}
