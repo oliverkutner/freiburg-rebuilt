@@ -108,9 +108,14 @@ The viewer includes a built-in filming mode for recording crisp architectural sh
 | `1`–`5` | Play camera presets: **Street walk** (Kaiser-Joseph-Straße), **Münsterplatz orbit**, **Drone fly-over**, **Schlossberg** (funicular to tower), **Overview** |
 | `Esc` | Stop active camera path |
 | **Frame** (`Free`, `16:9`, `9:16`) | Crop viewport to widescreen or vertical video aspect ratios |
+| **PNG photo & Record WebM** | One-click aspect-cropped PNG snapshot and 60 fps WebM video recorder inside **Studio** |
+| **Time-of-day sweep & Auto-cycle** | Smooth Day → Golden Hour → Night sweep and automatic 6-second system cycling for reels |
 | **Safe area** | Toggle 5 % / 10 % broadcast safe-area guides |
-| **Labels** | Toggle projected place labels (hidden automatically in fog and when `H` hides UI) |
-| **Compare** (`C`) | Split-screen comparison against Freiburg today with draggable split slider |
+| **Labels** (`L`) | Toggle projected clickable place labels (hidden automatically in fog and when `H` hides UI) |
+| **Click-to-inspect** | Click any building or landmark on the 3D map to inspect its OSM identity, height/style change, and fate |
+| **Live rule sandbox** | Open **Sandbox** to tune max height, heritage protection, green share, car lanes, parking, trams, and architectural style in real time |
+| **Guided story tour** | Launch the 6-chapter narrated walkthrough from **Tours** |
+| **Compare** (`C`) | Split-screen comparison between any two systems with a draggable divider |
 | **HQ** | Enable full-quality post-processing (N8AO ambient occlusion, 8-tap ink outlines, SMAA, bloom, 12-tap fog blur, soft shadows) for capture; leave off for 60 fps interactive navigation |
 | `←` / `→` | Cycle political systems |
 | `WASD` / Drag | Pan camera |

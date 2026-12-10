@@ -1,11 +1,14 @@
 import * as THREE from 'three';
 import { thin } from './terrain';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { hex } from '#lib/engine/palette.ts';
 import { mulberry32 } from '#lib/engine/rng.ts';
 import type { CityState, Vec2 } from '#lib/engine/types.ts';
 import type { Universe } from '#lib/engine/universe.ts';
 import { streetProfile } from '#lib/engine/streets.ts';
 import { segDist } from '#lib/engine/geo.ts';
+import { sharedUniforms } from './facade';
+import { nightLit } from './nightlight';
 
 interface Path {
 	pts: Float32Array;
@@ -79,15 +82,49 @@ function sample(p: Path, s: number, out: { x: number; z: number; ang: number }) 
 	out.ang = Math.atan2(dx, dz);
 }
 
-/** Pedestrians, cars and trams as instanced meshes moving along the state's networks. */
+/** Build a vertex-colored box helper (linear colors) for multi-tone instanced vehicles. */
+function vBox(w: number, h: number, l: number, x: number, y: number, z: number, color: string): THREE.BufferGeometry {
+	let g: THREE.BufferGeometry = new THREE.BoxGeometry(w, h, l).translate(x, y, z);
+	g = g.index ? g.toNonIndexed() : g;
+	g.deleteAttribute('uv');
+	const [r, gr, b] = hex(color);
+	const n = g.attributes.position.count;
+	const col = new Float32Array(n * 3);
+	for (let i = 0; i < n; i++) { col[i * 3] = r; col[i * 3 + 1] = gr; col[i * 3 + 2] = b; }
+	g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+	return g;
+}
+
+/** Emissive-only material for car headlights/taillights that fades in smoothly with uNight. */
+function carLightsMaterial() {
+	const m = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 1, depthWrite: false });
+	m.onBeforeCompile = (s) => {
+		s.uniforms.uNight = sharedUniforms.uNight;
+		s.fragmentShader = s.fragmentShader
+			.replace('#include <common>', '#include <common>\nuniform float uNight;')
+			.replace(
+				'#include <dithering_fragment>',
+				`if (uNight < 0.05) discard;
+				gl_FragColor.rgb *= (1.4 * uNight);
+				gl_FragColor.a = smoothstep(0.05, 0.45, uNight);
+				#include <dithering_fragment>`
+			);
+	};
+	m.customProgramCacheKey = () => 'car-lights-v1';
+	return m;
+}
+
+/** Pedestrians, cars and VAG Freiburg trams as instanced meshes moving along the state's networks. */
 export class Agents {
 	readonly group = new THREE.Group();
 	private cars: Path[] = [];
 	private peds: Path[] = [];
 	private trams: Path[] = [];
 	private carMesh: THREE.InstancedMesh;
+	private carLightsMesh: THREE.InstancedMesh;
 	private pedMesh: THREE.InstancedMesh;
 	private tramMesh: THREE.InstancedMesh;
+	private tramWinMesh: THREE.InstancedMesh;
 	private m = new THREE.Matrix4();
 	private q = new THREE.Quaternion();
 	private e = new THREE.Euler(0, 0, 0, 'YXZ');
@@ -108,16 +145,43 @@ export class Agents {
 		const cabin = new THREE.BoxGeometry(1.5, 0.6, 2.3).translate(0, 1.2, -0.2);
 		const std = (c: string) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.55, flatShading: true });
 		this.carMesh = new THREE.InstancedMesh(mergeGeometries([body, cabin])!, std('#ffffff'), 800);
+		// Warm-white front headlights & crimson rear taillights that glow automatically at Golden Hour & Night.
+		const lightsGeo = mergeGeometries([
+			vBox(0.38, 0.24, 0.16, -0.56, 0.58, 2.18, '#fff4cf'),
+			vBox(0.38, 0.24, 0.16, 0.56, 0.58, 2.18, '#fff4cf'),
+			vBox(0.42, 0.22, 0.14, -0.56, 0.6, -2.18, '#ff2d24'),
+			vBox(0.42, 0.22, 0.14, 0.56, 0.6, -2.18, '#ff2d24')
+		])!;
+		this.carLightsMesh = new THREE.InstancedMesh(lightsGeo, carLightsMaterial(), 800);
+
 		const person = new THREE.CapsuleGeometry(0.32, 1.1, 2, 6).translate(0, 0.9, 0).scale(1.5, 1.5, 1.5);
 		this.pedMesh = new THREE.InstancedMesh(person, thin(std('#ffffff'), 0.48, true), 900);
-		const tramCar = new THREE.BoxGeometry(2.65, 3.3, 10.2).translate(0, 1.95, 0);
-		const tramRoof = new THREE.BoxGeometry(2.2, 0.35, 8).translate(0, 3.75, 0);
-		this.tramMesh = new THREE.InstancedMesh(mergeGeometries([tramCar, tramRoof])!, std('#c8202f'), 120);
+
+		// Authentic VAG Freiburg Combino/Urbos articulated tram livery: VAG crimson red, white upper frieze, dark skirt & roof HVAC.
+		const tramHullGeo = mergeGeometries([
+			vBox(2.55, 0.45, 9.9, 0, 0.38, 0, '#2a2d33'), // underframe bogie skirt
+			vBox(2.65, 1.38, 10.1, 0, 1.3, 0, '#c82628'), // VAG crimson lower body
+			vBox(2.65, 1.42, 10.1, 0, 2.7, 0, '#f3f1eb'), // crisp white upper cabin band
+			vBox(2.68, 0.34, 10.12, 0, 3.44, 0, '#c82628'), // crimson roof cantrail stripe
+			vBox(2.24, 0.32, 8.6, 0, 3.74, 0, '#363b42') // charcoal rooftop equipment pod
+		])!;
+		const tramWinGeo = new THREE.BoxGeometry(2.7, 1.08, 9.2).translate(0, 2.66, 0);
+		this.tramMesh = new THREE.InstancedMesh(
+			tramHullGeo,
+			new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, flatShading: true }),
+			120
+		);
+		this.tramWinMesh = new THREE.InstancedMesh(
+			tramWinGeo,
+			nightLit(new THREE.MeshStandardMaterial({ color: '#1e262f', roughness: 0.2, metalness: 0.35 }), 'window', 0.72),
+			120
+		);
+
 		const carCols = ['#e6e5e0', '#2b2f36', '#a0302a', '#3d5f8f', '#c9c2b2', '#5c6168', '#f0eee8', '#1f262b'].map((c) => new THREE.Color(c));
 		const pedCols = ['#2f3e5a', '#7b3b3b', '#d9c9a8', '#3c5a41', '#e0e0dc', '#a2643a', '#4b4b55', '#c0a03a'].map((c) => new THREE.Color(c));
 		for (let i = 0; i < 800; i++) this.carMesh.setColorAt(i, carCols[i % carCols.length]);
 		for (let i = 0; i < 900; i++) this.pedMesh.setColorAt(i, pedCols[(i * 7) % pedCols.length]);
-		for (const mesh of [this.carMesh, this.pedMesh, this.tramMesh]) {
+		for (const mesh of [this.carMesh, this.carLightsMesh, this.pedMesh, this.tramMesh, this.tramWinMesh]) {
 			mesh.castShadow = false;
 			mesh.frustumCulled = false;
 			mesh.count = 0;
@@ -172,8 +236,10 @@ export class Agents {
 		this.carStuck = new Float32Array(this.cars.length);
 		this.simT = 0;
 		this.carMesh.count = this.cars.length;
+		this.carLightsMesh.count = this.cars.length;
 		this.pedMesh.count = this.peds.length;
 		this.tramMesh.count = this.trams.length * 3;
+		this.tramWinMesh.count = this.trams.length * 3;
 		this.visible = { cars: this.cars.length, peds: this.peds.length, trams: this.trams.length };
 	}
 
@@ -248,6 +314,7 @@ export class Agents {
 			sample(p, this.carS[i], o);
 			m.compose(v.set(o.x, 0.07, o.z), q.setFromAxisAngle(this.up, o.ang), s);
 			this.carMesh.setMatrixAt(i, m);
+			this.carLightsMesh.setMatrixAt(i, m);
 		});
 		this.peds.forEach((p, i) => {
 			sample(p, p.offset + time * p.speed, o);
@@ -274,10 +341,11 @@ export class Agents {
 				}
 				m.compose(v.set(o.x, 0.1 + lift, o.z), q, s.set(sc, sc, sc));
 				this.tramMesh.setMatrixAt(i * 3 + k, m);
+				this.tramWinMesh.setMatrixAt(i * 3 + k, m);
 			}
 			s.set(fade, fade, fade);
 		});
-		for (const mesh of [this.carMesh, this.pedMesh, this.tramMesh]) mesh.instanceMatrix.needsUpdate = true;
+		for (const mesh of [this.carMesh, this.carLightsMesh, this.pedMesh, this.tramMesh, this.tramWinMesh]) mesh.instanceMatrix.needsUpdate = true;
 	}
 }
 

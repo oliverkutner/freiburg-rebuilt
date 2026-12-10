@@ -20,19 +20,19 @@
 <div class="panel flex flex-col gap-0.5 p-1" role="group" aria-label="Camera controls">
 	{#each actions as a, i (a.label)}
 		{#if i === 2 || i === 4}
-			<span class="mx-1 my-0.5 h-px bg-(--ui-border)" aria-hidden="true"></span>
+			<span class="mx-1.5 my-0.5 h-px bg-(--ui-border)" aria-hidden="true"></span>
 		{/if}
 		<Tooltip delay={250}>
 			<TooltipTrigger
-				class="flex size-7 items-center justify-center rounded-lg border-0 bg-transparent text-(--ui-foreground) shadow-none hover:bg-(--ui-muted)"
+				class="focus-ring flex size-8 items-center justify-center rounded-lg border-0 bg-transparent text-(--ui-foreground) shadow-none hover:bg-(--ui-muted)"
 				aria-label={a.label}
 				aria-keyshortcuts={a.key}
 				onclick={a.run}
 			>
-				<a.icon class="size-3.5" aria-hidden="true" />
+				<a.icon class="size-4" aria-hidden="true" />
 			</TooltipTrigger>
-			<TooltipContent side="left" class="text-xs">
-				{a.label} <kbd class="ml-1 font-mono text-(--ui-muted-foreground)">{a.key}</kbd>
+			<TooltipContent side="left" class="type-label">
+				{a.label} <kbd class="type-caption ml-1 font-mono text-(--ui-muted-foreground)">{a.key}</kbd>
 			</TooltipContent>
 		</Tooltip>
 	{/each}

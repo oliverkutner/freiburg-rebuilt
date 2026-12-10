@@ -8,6 +8,8 @@ import type { OrthographicCamera } from 'three';
 import type { CameraPath, IsoCameraRig } from '#lib/scene/camera.ts';
 import { LIGHTING, type LightingId } from '#lib/scene/lighting.ts';
 import type { Terrain } from '#lib/scene/terrain.ts';
+import type { PickedSite } from '#lib/scene/world.ts';
+import { STORY_CHAPTERS } from './story';
 import { systems as builtIn } from '#lib/systems/index.ts';
 
 export type Aspect = 'free' | '16:9' | '9:16';
@@ -29,16 +31,38 @@ export class AppState {
 	uiHidden = $state(false);
 	captionHidden = $state(false);
 	inspectorOpen = $state(true);
+	sandboxOpen = $state(false);
 	hasInteracted = $state(false);
 	playing = $state<string | null>(null);
 	fps = $state(0);
 	paths = $state.raw<CameraPath[]>([]);
+	worldReady = $state(false);
+
+	// Click-to-inspect building / landmark card
+	selectedSite = $state<PickedSite | null>(null);
+
+	// Narrated guided story tour
+	storyIndex = $state<number | null>(null);
+	storyAuto = $state(false);
+
+	// Studio filming automation
+	timeSweep = $state(false);
+	autoCycle = $state(false);
+	recording = $state(false);
+	recordingSeconds = $state(0);
 
 	rig: IsoCameraRig | null = null;
 	home: Parameters<IsoCameraRig['setGoal']>[0] | null = null;
 	onRenderFrame: FrameProjector | null = null;
+	captureSnapshot: (() => string | null) | null = null;
+	getCanvas: (() => HTMLCanvasElement | null) | null = null;
 
 	private cache = new Map<string, { state: CityState; metrics: Metrics }>();
+	private mediaRecorder: MediaRecorder | null = null;
+	private recordChunks: Blob[] = [];
+	private recordTimer: ReturnType<typeof setInterval> | null = null;
+	private storyTimer: ReturnType<typeof setTimeout> | null = null;
+	private cycleTimer: ReturnType<typeof setInterval> | null = null;
 
 	constructor(readonly universe: Universe) {
 		if (typeof window !== 'undefined') {
@@ -137,6 +161,113 @@ export class AppState {
 		const i = ids.indexOf(this.systemId);
 		this.systemId = ids[(i + delta + ids.length) % ids.length];
 		this.hasInteracted = true;
+	}
+
+	// ---- Guided Story Tour
+	private scheduleStoryAdvance() {
+		if (this.storyTimer) clearTimeout(this.storyTimer);
+		this.storyTimer = null;
+		if (!this.storyAuto || this.storyIndex === null) return;
+		const ch = STORY_CHAPTERS[this.storyIndex];
+		if (!ch) return;
+		this.storyTimer = setTimeout(() => {
+			if (this.storyIndex === null || !this.storyAuto) return;
+			this.applyStoryChapter((this.storyIndex + 1) % STORY_CHAPTERS.length, true);
+		}, ch.duration * 1000);
+	}
+
+	applyStoryChapter(idx: number, auto = this.storyAuto) {
+		const clamped = ((idx % STORY_CHAPTERS.length) + STORY_CHAPTERS.length) % STORY_CHAPTERS.length;
+		const ch = STORY_CHAPTERS[clamped];
+		this.storyIndex = clamped;
+		this.storyAuto = auto;
+		this.selectedSite = null;
+		this.compare = false;
+		this.timeSweep = false;
+		this.systemId = ch.systemId;
+		this.lighting = ch.lighting;
+		this.hasInteracted = true;
+		this.flyTo(ch.target[0], ch.target[1], ch.viewHeight, ch.azimuth);
+		this.scheduleStoryAdvance();
+	}
+
+	startStory(idx = 0) {
+		this.applyStoryChapter(idx, true);
+	}
+
+	toggleStoryAuto() {
+		if (this.storyIndex === null) {
+			this.startStory(0);
+			return;
+		}
+		this.storyAuto = !this.storyAuto;
+		this.scheduleStoryAdvance();
+	}
+
+	stopStory() {
+		if (this.storyTimer) clearTimeout(this.storyTimer);
+		this.storyTimer = null;
+		this.storyIndex = null;
+		this.storyAuto = false;
+	}
+
+	// ---- Studio Filming Automation (Auto-cycle systems, PNG snapshot, WebM recorder)
+	setAutoCycle(on: boolean) {
+		this.autoCycle = on;
+		if (this.cycleTimer) clearInterval(this.cycleTimer);
+		this.cycleTimer = null;
+		if (on) {
+			this.cycleTimer = setInterval(() => this.cycle(1), 6000);
+		}
+	}
+
+	downloadSnapshot() {
+		const url = this.captureSnapshot?.();
+		if (!url) return;
+		const a = document.createElement('a');
+		a.href = url;
+		a.download = `freiburg-${this.systemId}-${this.lighting}.png`;
+		a.click();
+	}
+
+	toggleRecording() {
+		if (this.recording) {
+			this.mediaRecorder?.stop();
+			return;
+		}
+		const canvas = this.getCanvas?.();
+		if (!canvas || typeof MediaRecorder === 'undefined') return;
+		const stream = canvas.captureStream(60);
+		const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
+			? 'video/webm;codecs=vp9'
+			: MediaRecorder.isTypeSupported('video/webm')
+				? 'video/webm'
+				: '';
+		const rec = mime ? new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 8_000_000 }) : new MediaRecorder(stream);
+		this.recordChunks = [];
+		rec.ondataavailable = (ev) => {
+			if (ev.data.size > 0) this.recordChunks.push(ev.data);
+		};
+		rec.onstop = () => {
+			if (this.recordTimer) clearInterval(this.recordTimer);
+			this.recordTimer = null;
+			this.recording = false;
+			this.recordingSeconds = 0;
+			const blob = new Blob(this.recordChunks, { type: mime || 'video/webm' });
+			const url = URL.createObjectURL(blob);
+			const a = document.createElement('a');
+			a.href = url;
+			a.download = `freiburg-${this.systemId}-${Date.now()}.webm`;
+			a.click();
+			setTimeout(() => URL.revokeObjectURL(url), 5000);
+		};
+		rec.start(250);
+		this.mediaRecorder = rec;
+		this.recording = true;
+		this.recordingSeconds = 0;
+		this.recordTimer = setInterval(() => {
+			this.recordingSeconds += 1;
+		}, 1000);
 	}
 
 	syncUrl() {

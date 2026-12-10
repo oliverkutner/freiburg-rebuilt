@@ -1,21 +1,20 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { hex } from '#lib/engine/palette.ts';
 import type { Vec2 } from '#lib/engine/types.ts';
+import { nightLit } from './nightlight';
 import type { Terrain } from './terrain';
 
 const CORRIDOR = { dx: 0.42, dz: -0.91, nx: 0.91, nz: 0.42 };
 const BRIDGE_W = 15.5;
-const RAMP_LEN = 28;
+const RAMP_LEN = 32;
 
-/** Compute shared Stadtbahnbrücke geometry from the station origin so bridge, tram tracks, and trams agree exactly. */
+/** Compute shared Stadtbahnbrücke geometry aligned dead-center with the real OSM twin tram tracks. */
 function stadtbahnSpec(station: Vec2, terrain: Terrain) {
-	const toW = (along: number, across: number): Vec2 => [
-		station[0] + CORRIDOR.dx * along + CORRIDOR.nx * across,
-		station[1] + CORRIDOR.dz * along + CORRIDOR.nz * across
-	];
-	// Aligned dead-center with the real OSM twin tram tracks crossing Hauptbahnhof (Bismarckallee → Stühlinger).
-	const east = toW(-189, 24);
-	const west = toW(-200, -110);
+	void station;
+	// Exact OSM midpoint of the twin VAG tram tracks (tram#118/#119 & tram#120/#121) crossing Hauptbahnhof.
+	const east: Vec2 = [-626.0, -163.4];
+	const west: Vec2 = [-752.0, -201.2];
 	const dx = west[0] - east[0], dz = west[1] - east[1];
 	const len = Math.hypot(dx, dz) || 1;
 	const ux = dx / len, uz = dz / len;
@@ -80,6 +79,9 @@ function chains(lines: Vec2[][]): Vec2[][] {
 	return out;
 }
 
+type CoachVariant = 'iceMid' | 'iceNose' | 'bwegtMid' | 'bwegtDD' | 'bwegtNose';
+const VARIANTS: CoachVariant[] = ['iceMid', 'iceNose', 'bwegtMid', 'bwegtDD', 'bwegtNose'];
+
 interface Run {
 	pts: Vec2[];
 	cum: number[];
@@ -88,28 +90,196 @@ interface Run {
 	cars: number;
 	carLen: number;
 	offset: number;
-	first: number;
-	kind: number;
+	pattern: CoachVariant[];
 }
 
-const KINDS = [
-	{ body: '#f4f3ef', stripe: '#d1262c', carLen: 26, cars: 7 }, // ICE
-	{ body: '#d8312b', stripe: '#f1efe9', carLen: 24, cars: 4 }, // regional
-	{ body: '#e9e6df', stripe: '#3d6fb5', carLen: 22, cars: 3 } // local
+const KINDS: { carLen: number; pattern: CoachVariant[] }[] = [
+	// InterCity Express (ICE): crisp white high-speed train with DB crimson-red stripe & aerodynamic noses.
+	{ carLen: 25.0, pattern: ['iceNose', 'iceMid', 'iceMid', 'iceMid', 'iceMid', 'iceMid', 'iceNose'] },
+	// bwegt RE (Siemens Desiro HC): white body, bold Baden-Württemberg yellow roof stripe & doors, double-deck middle coaches.
+	{ carLen: 22.2, pattern: ['bwegtNose', 'bwegtDD', 'bwegtDD', 'bwegtNose'] },
+	// bwegt S-Bahn Breisgau (Alstom Coradia Continental BR 1440): single-deck EMU in white/yellow/charcoal livery.
+	{ carLen: 22.2, pattern: ['bwegtNose', 'bwegtMid', 'bwegtMid', 'bwegtNose'] }
 ];
 
-/** Mainline trains at the Hauptbahnhof: they glide in, stop at the platforms and leave again. */
+function paintBox(
+	w: number,
+	h: number,
+	l: number,
+	x: number,
+	y: number,
+	z: number,
+	color: string,
+	rx = 0
+): THREE.BufferGeometry {
+	let g: THREE.BufferGeometry = new THREE.BoxGeometry(w, h, l);
+	if (rx) g.rotateX(rx);
+	g.translate(x, y, z);
+	g = g.index ? g.toNonIndexed() : g;
+	g.deleteAttribute('uv');
+	const [r, gr, b] = hex(color);
+	const n = g.attributes.position.count;
+	const col = new Float32Array(n * 3);
+	for (let i = 0; i < n; i++) {
+		col[i * 3] = r;
+		col[i * 3 + 1] = gr;
+		col[i * 3 + 2] = b;
+	}
+	g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+	return g;
+}
+
+function plainBox(w: number, h: number, l: number, x: number, y: number, z: number, rx = 0): THREE.BufferGeometry {
+	let g: THREE.BufferGeometry = new THREE.BoxGeometry(w, h, l);
+	if (rx) g.rotateX(rx);
+	g.translate(x, y, z);
+	g = g.index ? g.toNonIndexed() : g;
+	g.deleteAttribute('uv');
+	return g;
+}
+
+function buildCoachGeos(variant: CoachVariant): { hull: THREE.BufferGeometry; windows: THREE.BufferGeometry } {
+	const hull: THREE.BufferGeometry[] = [];
+	const wins: THREE.BufferGeometry[] = [];
+	const WHITE = '#f3f2ee';
+	const ICE_ROOF = '#e2e0da';
+	const ICE_RED = '#cf242b';
+	const BWEGT_YELLOW = '#f4c41c';
+	const CHARCOAL = '#24282f';
+	const ROOF_DARK = '#31363e';
+	const HEADLIGHT = '#fff3c8';
+
+	if (variant === 'iceMid' || variant === 'iceNose') {
+		const isNose = variant === 'iceNose';
+		const L = 24.4;
+		const zRear = -L / 2;
+		const zCab = isNose ? L / 2 - 5.2 : L / 2;
+		const mainLen = zCab - zRear;
+		const mainZ = (zRear + zCab) / 2;
+
+		// Underframe bogie skirt & gangway diaphragm.
+		hull.push(paintBox(2.82, 0.62, mainLen - 0.2, 0, 0.56, mainZ, CHARCOAL));
+		hull.push(paintBox(2.55, 3.1, 0.55, 0, 2.25, zRear - 0.15, CHARCOAL));
+		if (!isNose) hull.push(paintBox(2.55, 3.1, 0.55, 0, 2.25, zCab + 0.15, CHARCOAL));
+
+		// Crisp white ICE body & smooth light-grey roof crown.
+		hull.push(paintBox(2.94, 2.65, mainLen, 0, 2.2, mainZ, WHITE));
+		hull.push(paintBox(2.62, 0.48, mainLen - 0.1, 0, 3.74, mainZ, ICE_ROOF));
+
+		// Iconic continuous DB crimson-red side stripe.
+		hull.push(paintBox(3.0, 0.44, mainLen + 0.02, 0, 1.48, mainZ, ICE_RED));
+
+		// Continuous dark passenger window band (glows warmly at night).
+		wins.push(plainBox(2.98, 0.92, mainLen - 1.2, 0, 2.64, mainZ));
+
+		if (isNose) {
+			// Sleek 3-step aerodynamic ICE nose tapering toward +z with red nose stripe & raked cab glass.
+			hull.push(paintBox(2.84, 0.58, 3.8, 0, 0.56, zCab + 1.9, CHARCOAL));
+			hull.push(paintBox(2.86, 2.25, 2.1, 0, 2.02, zCab + 1.05, WHITE));
+			hull.push(paintBox(2.56, 1.55, 1.9, 0, 1.66, zCab + 2.95, WHITE));
+			hull.push(paintBox(2.12, 0.95, 1.5, 0, 1.32, zCab + 4.45, WHITE));
+			// Aerodynamic sloped roof & cockpit windshield.
+			hull.push(paintBox(2.5, 0.42, 2.4, 0, 3.38, zCab + 0.95, ICE_ROOF, 0.3));
+			wins.push(plainBox(2.26, 0.34, 2.35, 0, 2.74, zCab + 2.02, 0.58));
+			// DB red stripe wrapping cleanly along the tapered nose to the tip.
+			hull.push(paintBox(2.92, 0.42, 2.15, 0, 1.46, zCab + 1.05, ICE_RED));
+			hull.push(paintBox(2.62, 0.38, 1.95, 0, 1.38, zCab + 2.95, ICE_RED));
+			hull.push(paintBox(2.18, 0.32, 1.52, 0, 1.26, zCab + 4.45, ICE_RED));
+			hull.push(paintBox(1.5, 0.22, 0.25, 0, 1.12, zCab + 5.18, HEADLIGHT));
+		}
+	} else {
+		// bwegt Baden-Württemberg Regional trains (Coradia Continental BR 1440 & Desiro HC BR 1462).
+		const isNose = variant === 'bwegtNose';
+		const isDD = variant === 'bwegtDD';
+		const L = 21.6;
+		const zRear = -L / 2;
+		const zCab = isNose ? L / 2 - 3.6 : L / 2;
+		const mainLen = zCab - zRear;
+		const mainZ = (zRear + zCab) / 2;
+
+		// Dark charcoal underframe skirt & articulated bellows joints.
+		hull.push(paintBox(2.84, 0.68, mainLen - 0.1, 0, 0.6, mainZ, CHARCOAL));
+		hull.push(paintBox(2.58, isDD ? 3.5 : 3.15, 0.62, 0, isDD ? 2.5 : 2.3, zRear - 0.22, CHARCOAL));
+		if (!isNose) hull.push(paintBox(2.58, isDD ? 3.5 : 3.15, 0.62, 0, isDD ? 2.5 : 2.3, zCab + 0.22, CHARCOAL));
+
+		if (isDD) {
+			// Photo 1: Siemens Desiro HC double-deck middle coach (taller body, two window decks, white mid-belt).
+			hull.push(paintBox(2.94, 3.02, mainLen, 0, 2.44, mainZ, WHITE));
+			// Lower & upper continuous dark charcoal window bands + glowing windows.
+			hull.push(paintBox(2.97, 0.86, mainLen - 0.4, 0, 1.46, mainZ, CHARCOAL));
+			wins.push(plainBox(2.99, 0.72, mainLen - 1.0, 0, 1.46, mainZ));
+			hull.push(paintBox(2.97, 0.88, mainLen - 0.4, 0, 3.14, mainZ, CHARCOAL));
+			wins.push(plainBox(2.99, 0.74, mainLen - 1.0, 0, 3.14, mainZ));
+			// Bold bwegt yellow cantrail stripes along both top roof edges + dark center roof cap.
+			hull.push(paintBox(0.54, 0.56, mainLen + 0.02, -1.23, 4.14, mainZ, BWEGT_YELLOW));
+			hull.push(paintBox(0.54, 0.56, mainLen + 0.02, 1.23, 4.14, mainZ, BWEGT_YELLOW));
+			hull.push(paintBox(2.04, 0.34, mainLen - 0.1, 0, 4.3, mainZ, ROOF_DARK));
+			// Bright yellow double doors near both ends (with center vertical seam).
+			for (const dz of [-7.1, 7.1]) {
+				hull.push(paintBox(3.04, 2.15, 1.68, 0, 1.88, dz, BWEGT_YELLOW));
+				hull.push(paintBox(3.07, 2.05, 0.08, 0, 1.88, dz, CHARCOAL));
+			}
+		} else {
+			// Photos 1–3: Single-deck bwegt coach (white body, charcoal window stripe, yellow cantrail & yellow doors).
+			hull.push(paintBox(2.94, 2.66, mainLen, 0, 2.26, mainZ, WHITE));
+			// Continuous dark charcoal window band with inset night-lit cabin windows.
+			hull.push(paintBox(2.97, 1.12, mainLen - 0.3, 0, 2.38, mainZ, CHARCOAL));
+			wins.push(plainBox(2.99, 0.94, mainLen - 1.0, 0, 2.38, mainZ));
+			// Bold Baden-Württemberg yellow roof cantrail stripes (clearly visible from side & isometric overview!).
+			hull.push(paintBox(0.56, 0.52, mainLen + 0.02, -1.22, 3.74, mainZ, BWEGT_YELLOW));
+			hull.push(paintBox(0.56, 0.52, mainLen + 0.02, 1.22, 3.74, mainZ, BWEGT_YELLOW));
+			// Dark charcoal center roof cap + rooftop HVAC pods (Photo 2).
+			hull.push(paintBox(2.02, 0.28, mainLen - 0.1, 0, 3.92, mainZ, ROOF_DARK));
+			for (const hz of isNose ? [-6.5, -0.5] : [-5.5, 5.5]) {
+				hull.push(paintBox(1.55, 0.28, 3.2, 0, 4.14, hz, ROOF_DARK));
+			}
+			// Bright yellow double doors cutting cleanly through the dark window band (Photos 1 & 2).
+			const doorZs = isNose ? [-6.0, 1.8] : [-5.2, 5.2];
+			for (const dz of doorZs) {
+				hull.push(paintBox(3.04, 2.42, 1.66, 0, 2.04, dz, BWEGT_YELLOW));
+				hull.push(paintBox(3.07, 2.32, 0.08, 0, 2.04, dz, CHARCOAL));
+			}
+
+			if (isNose) {
+				// Photos 1 & 3: Sloped Coradia/Desiro cab nose with iconic curved yellow V-frame around dark windshield.
+				hull.push(paintBox(2.74, 0.62, 3.2, 0, 0.58, zCab + 1.6, CHARCOAL));
+				hull.push(paintBox(2.86, 2.35, 1.8, 0, 2.08, zCab + 0.9, WHITE));
+				hull.push(paintBox(2.54, 1.72, 1.65, 0, 1.72, zCab + 2.55, WHITE));
+				// Curved yellow front surround sweeping from cantrail down around the windshield to the yellow chin!
+				hull.push(paintBox(0.54, 0.52, 2.1, -1.16, 3.52, zCab + 0.85, BWEGT_YELLOW, 0.26));
+				hull.push(paintBox(0.54, 0.52, 2.1, 1.16, 3.52, zCab + 0.85, BWEGT_YELLOW, 0.26));
+				hull.push(paintBox(2.38, 0.36, 2.45, 0, 2.66, zCab + 1.84, BWEGT_YELLOW, 0.72));
+				hull.push(paintBox(2.18, 0.88, 0.95, 0, 1.44, zCab + 3.05, BWEGT_YELLOW, -0.14));
+				// Dark roof brow & raked front driver windshield framed inside the bright yellow V-mask.
+				hull.push(paintBox(1.96, 0.36, 1.75, 0, 3.7, zCab + 0.72, ROOF_DARK, 0.26));
+				wins.push(plainBox(1.78, 0.32, 2.15, 0, 2.74, zCab + 2.0, 0.72));
+				// Twin warm LED headlights + dark Scharfenberg coupler box at nose tip.
+				hull.push(paintBox(0.32, 0.24, 0.22, -0.78, 1.54, zCab + 3.48, HEADLIGHT));
+				hull.push(paintBox(0.32, 0.24, 0.22, 0.78, 1.54, zCab + 3.48, HEADLIGHT));
+				hull.push(paintBox(0.85, 0.42, 0.65, 0, 0.78, zCab + 3.65, CHARCOAL));
+			}
+		}
+	}
+
+	return {
+		hull: mergeGeometries(hull)!,
+		windows: mergeGeometries(wins)!
+	};
+}
+
+/** Mainline trains at the Hauptbahnhof: ICE & bwegt regional trains glide in, stop and depart. */
 export class Trains {
 	readonly group = new THREE.Group();
-	private meshes: THREE.InstancedMesh[] = [];
+	private hullMeshes = new Map<CoachVariant, THREE.InstancedMesh>();
+	private winMeshes = new Map<CoachVariant, THREE.InstancedMesh>();
 	private runs: Run[] = [];
 	private m = new THREE.Matrix4();
 	private q = new THREE.Quaternion();
 	private tmpP = new THREE.Vector3();
 	private tmpD = new THREE.Vector3();
 	private tmpSc = new THREE.Vector3();
-	private zAxis = new THREE.Vector3(0, 0, 1);
-	private counts = new Int32Array(KINDS.length * 2);
+	private yAxis = new THREE.Vector3(0, 1, 0);
+	private counts = new Map<CoachVariant, number>();
 
 	constructor(rail: Vec2[][], station: Vec2 | null, private terrain: Terrain) {
 		const lines = chains(rail.filter((l) => l.length >= 2))
@@ -121,31 +291,30 @@ export class Trains {
 			.filter((l) => l.len > 350)
 			.sort((a, b) => b.len - a.len)
 			.slice(0, 6);
-		let total = 0;
+		const cap = new Map<CoachVariant, number>(VARIANTS.map((v) => [v, 0]));
 		lines.forEach((l, i) => {
-			const kind = i % KINDS.length;
+			const k = KINDS[i % KINDS.length];
 			// Stop where the line passes closest to the station building.
 			let stop = l.len / 2;
 			if (station) {
 				let best = Infinity;
-				for (let k = 0; k < l.pts.length; k++) {
-					const d = Math.hypot(l.pts[k][0] - station[0], l.pts[k][1] - station[1]);
-					if (d < best) { best = d; stop = l.cum[k]; }
+				for (let idx = 0; idx < l.pts.length; idx++) {
+					const d = Math.hypot(l.pts[idx][0] - station[0], l.pts[idx][1] - station[1]);
+					if (d < best) { best = d; stop = l.cum[idx]; }
 				}
 			}
-			const k = KINDS[kind];
-			this.runs.push({ ...l, stop, cars: k.cars, carLen: k.carLen, offset: i * 37, first: total, kind });
-			total += k.cars;
+			this.runs.push({ ...l, stop, cars: k.pattern.length, carLen: k.carLen, offset: i * 37, pattern: k.pattern });
+			for (const v of k.pattern) cap.set(v, (cap.get(v) ?? 0) + 1);
 		});
 
-		const body = new THREE.BoxGeometry(2.9, 3.4, 1).translate(0, 2.2, 0);
-		const roof = new THREE.BoxGeometry(2.6, 0.4, 1).translate(0, 4.1, 0);
-		for (const k of KINDS) {
-			const mats = [new THREE.MeshStandardMaterial({ color: k.body, roughness: 0.5, flatShading: true }), new THREE.MeshStandardMaterial({ color: k.stripe, roughness: 0.5 })];
-			const stripe = new THREE.BoxGeometry(2.95, 0.5, 1).translate(0, 1.4, 0);
-			const mesh = new THREE.InstancedMesh(mergeGeometries([body, roof])!, mats[0], total);
-			const band = new THREE.InstancedMesh(stripe, mats[1], total);
-			for (const im of [mesh, band]) {
+		const hullMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, flatShading: true });
+		const winMat = nightLit(new THREE.MeshStandardMaterial({ color: '#1c232b', roughness: 0.18, metalness: 0.35 }), 'window', 0.62);
+		for (const v of VARIANTS) {
+			const maxCount = Math.max(1, cap.get(v) ?? 1);
+			const { hull, windows } = buildCoachGeos(v);
+			const hm = new THREE.InstancedMesh(hull, hullMat, maxCount);
+			const wm = new THREE.InstancedMesh(windows, winMat, maxCount);
+			for (const im of [hm, wm]) {
 				im.count = 0;
 				im.frustumCulled = false;
 				im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -153,7 +322,9 @@ export class Trains {
 				im.receiveShadow = true;
 				this.group.add(im);
 			}
-			this.meshes.push(mesh, band);
+			this.hullMeshes.set(v, hm);
+			this.winMeshes.set(v, wm);
+			this.counts.set(v, 0);
 		}
 		if (station) this.buildPlatforms(rail, station);
 		this.group.userData.terrain = 'none';
@@ -378,19 +549,20 @@ export class Trains {
 		}
 
 		// Support piers, sloped glazed stairways & glass elevator towers descending from Stadtbahnbrücke onto EVERY platform!
+		// Compute exact geometric intersection of each skewed platform centerline with the bridge axis.
 		for (const sp of platforms) {
-			const frac = (24 - sp.acStart) / (24 - -110);
-			const bridgeAlong = -189 + frac * (-200 - -189);
-			const ac = acAt(sp, bridgeAlong);
-			const [px, pz] = toWorld(bridgeAlong, ac);
+			const [sx0, sz0] = toWorld(aStart, acAt(sp, aStart));
+			const [sx1, sz1] = toWorld(aEnd, acAt(sp, aEnd));
+			const pdx = sx1 - sx0, pdz = sz1 - sz0;
+			const pLen = Math.hypot(pdx, pdz) || 1;
+			const ux = pdx / pLen, uz = pdz / pLen;
+			const pYaw = Math.atan2(ux, uz);
+			// Solve (sx0 + t*ux, sz0 + t*uz) = brEast + u*(br.ux, br.uz).
+			const det = ux * br.uz - uz * br.ux;
+			const t = Math.abs(det) > 1e-5 ? ((brEast[0] - sx0) * br.uz - (brEast[1] - sz0) * br.ux) / det : 20;
+			const px = sx0 + ux * t, pz = sz0 + uz * t;
 			const pG = this.terrain.heightAt(px, pz);
 			const hClear = brY - 0.8 - pG;
-			// Twin concrete bridge columns seated cleanly on the platform centerline (zero track obstruction).
-			const pDirX = (toWorld(aEnd, sp.acEnd)[0] - toWorld(aStart, sp.acStart)[0]) / (aEnd - aStart);
-			const pDirZ = (toWorld(aEnd, sp.acEnd)[1] - toWorld(aStart, sp.acStart)[1]) / (aEnd - aStart);
-			const pLen = Math.hypot(pDirX, pDirZ) || 1;
-			const ux = pDirX / pLen, uz = pDirZ / pLen;
-			const pYaw = Math.atan2(ux, uz);
 			for (const off of [-4.2, 4.2]) {
 				concrete.push(new THREE.CylinderGeometry(0.55, 0.65, hClear + 1.2, 8).translate(px + ux * off, pG + hClear / 2, pz + uz * off));
 			}
@@ -408,26 +580,35 @@ export class Trains {
 			steel.push(beam(topX, brY + 2.8, topZ, botX, botG + 3.1, botZ, 3.2, 0.25));
 		}
 
-		const add = (geos: THREE.BufferGeometry[], color: string, opts: THREE.MeshStandardMaterialParameters = {}, shadow = true) => {
+		const add = (
+			geos: THREE.BufferGeometry[],
+			color: string,
+			opts: THREE.MeshStandardMaterialParameters = {},
+			shadow = true,
+			nl?: Parameters<typeof nightLit>[1],
+			nlScale = 1
+		) => {
 			if (!geos.length) return;
 			const norm = geos.map((g) => {
 				const g2 = g.index ? g.toNonIndexed() : g;
 				g2.deleteAttribute('uv');
 				return g2;
 			});
-			const mesh = new THREE.Mesh(mergeGeometries(norm), new THREE.MeshStandardMaterial({ color, roughness: 0.85, flatShading: true, ...opts }));
+			const m = new THREE.MeshStandardMaterial({ color, roughness: 0.85, flatShading: true, ...opts });
+			if (nl) nightLit(m, nl, nlScale);
+			const mesh = new THREE.Mesh(mergeGeometries(norm), m);
 			mesh.castShadow = shadow;
 			mesh.receiveShadow = true;
 			this.group.add(mesh);
 		};
-		add(slabs, '#dcd5c9');
+		add(slabs, '#dcd5c9', {}, true, 'accent', 0.35);
 		add(edges, '#f4efe2', { roughness: 0.7 }, false);
-		add(canopies, '#cfd6dc', { metalness: 0.35, roughness: 0.45 });
-		add(glass, '#7c9fb2', { metalness: 0.3, roughness: 0.18 }, false);
+		add(canopies, '#cfd6dc', { metalness: 0.35, roughness: 0.45 }, true, 'glass', 0.45);
+		add(glass, '#7c9fb2', { metalness: 0.3, roughness: 0.18 }, false, 'glass', 0.85);
 		add(steel, '#6d757d', { metalness: 0.45, roughness: 0.42 }, false);
-		add(signs, '#1b3e7c', { roughness: 0.5 }, false);
+		add(signs, '#1b3e7c', { roughness: 0.5 }, false, 'accent', 0.7);
 		add(concrete, '#ccc5b8', { roughness: 0.9 });
-		add(dark, '#2d3136', { roughness: 0.7 }, false);
+		add(dark, '#2d3136', { roughness: 0.7 }, false, 'arcade', 0.65);
 	}
 
 	private sample(r: Run, s: number, out: THREE.Vector3, dir: THREE.Vector3) {
@@ -442,12 +623,12 @@ export class Trains {
 
 	/** Each run: enter from one end, brake into the station, dwell 25 s, accelerate out; then back. */
 	update(t: number) {
-		const counts = this.counts.fill(0);
+		for (const v of VARIANTS) this.counts.set(v, 0);
 		const p = this.tmpP, d = this.tmpD, sc = this.tmpSc;
 		for (const r of this.runs) {
 			const v = 16, dwell = 25, train = r.cars * r.carLen;
 			const approach = r.stop + train / 2, leave = r.len - r.stop + train / 2;
-			const ta = approach / v * 1.4, tl = leave / v * 1.4, cycle = ta + dwell + tl;
+			const ta = (approach / v) * 1.4, tl = (leave / v) * 1.4, cycle = ta + dwell + tl;
 			const k = (t + r.offset) % (cycle * 2);
 			const back = k >= cycle;
 			const u = back ? k - cycle : k;
@@ -458,23 +639,32 @@ export class Trains {
 			else { const e = (u - ta - dwell) / tl; head = r.stop + train / 2 + leave * e * e; }
 			if (back) head = r.len - head + train;
 			const sign = back ? -1 : 1;
-			const mesh = r.kind * 2;
 			for (let c = 0; c < r.cars; c++) {
 				const s = back ? head - train + c * r.carLen + r.carLen / 2 : head - c * r.carLen - r.carLen / 2;
 				const visible = s > 0 && s < r.len;
+				if (!visible) continue;
 				this.sample(r, s, p, d);
 				d.multiplyScalar(sign);
-				this.q.setFromUnitVectors(this.zAxis, d);
-				sc.set(1, 1, visible ? r.carLen - 1 : 0.0001);
+				// Rear end car faces outward (180° flipped so both train ends have forward-pointing noses).
+				if (c === r.cars - 1) d.negate();
+				this.q.setFromAxisAngle(this.yAxis, Math.atan2(d.x, d.z));
+				sc.set(1, 1, 1);
 				this.m.compose(p, this.q, sc);
-				for (const mi of [mesh, mesh + 1]) {
-					this.meshes[mi].setMatrixAt(counts[mi]++, this.m);
-				}
+				const variant = r.pattern[c];
+				const idx = this.counts.get(variant) ?? 0;
+				this.hullMeshes.get(variant)!.setMatrixAt(idx, this.m);
+				this.winMeshes.get(variant)!.setMatrixAt(idx, this.m);
+				this.counts.set(variant, idx + 1);
 			}
 		}
-		this.meshes.forEach((m, i) => {
-			m.count = counts[i];
-			m.instanceMatrix.needsUpdate = true;
-		});
+		for (const v of VARIANTS) {
+			const cnt = this.counts.get(v) ?? 0;
+			const hm = this.hullMeshes.get(v)!;
+			const wm = this.winMeshes.get(v)!;
+			hm.count = cnt;
+			wm.count = cnt;
+			hm.instanceMatrix.needsUpdate = true;
+			wm.instanceMatrix.needsUpdate = true;
+		}
 	}
 }

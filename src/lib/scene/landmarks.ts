@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { principalAxis } from '#lib/engine/geo.ts';
 import type { Fate, LandmarkId, Vec2 } from '#lib/engine/types.ts';
 import type { Universe } from '#lib/engine/universe.ts';
-import { sharedUniforms } from './facade';
+import { nightLit } from './nightlight';
 import { delayFor, easeInOut, localT, TRANSITION_SECONDS } from './transition';
 
 const mat = (color: string, extra: THREE.MeshStandardMaterialParameters = {}) =>
@@ -111,12 +111,12 @@ function gableGeo(len: number, width: number, h: number, x = 0, y = 0, z = 0) {
 function muenster(ring: Vec2[] | undefined, at: Vec2): Built {
 	const f = frame(ring, at);
 	const L = Math.max(f.halfL, 58);
-	const stone = mat('#c7876f');
-	const trim = mat('#b3715a');
-	const dark = mat('#473029');
-	const roof = mat('#a65640');
-	const porch = mat('#e7dfd0');
-	const dial = mat('#f4efe2');
+	const stone = nightLit(mat('#c7876f'), 'cathedral', 1.25);
+	const trim = nightLit(mat('#b3715a'), 'cathedral', 1.15);
+	const dark = nightLit(mat('#473029'), 'window', 0.45);
+	const roof = nightLit(mat('#a65640'), 'accent', 0.35);
+	const porch = nightLit(mat('#e7dfd0'), 'cathedral', 1.15);
+	const dial = nightLit(mat('#f4efe2'), 'window', 0.85);
 
 	const G = {
 		stone: [] as THREE.BufferGeometry[],
@@ -387,12 +387,12 @@ function muenster(ring: Vec2[] | undefined, at: Vec2): Built {
 function martinstor(at: Vec2): Built {
 	// Align local +X along Kaiser-Joseph-Straße (0.26, -0.96) so the tramway arch runs straight through.
 	const angle = Math.atan2(0.96, 0.26);
-	const stone = mat('#cfc3ad');
-	const trim = mat('#b3a38b');
-	const roof = mat('#984735');
-	const slate = mat('#5d646b');
-	const dark = mat('#322a26');
-	const plaster = mat('#e8e0cf');
+	const stone = nightLit(mat('#cfc3ad'), 'facade', 1.1);
+	const trim = nightLit(mat('#b3a38b'), 'facade', 1.0);
+	const roof = nightLit(mat('#984735'), 'accent', 0.35);
+	const slate = nightLit(mat('#5d646b'), 'accent', 0.35);
+	const dark = nightLit(mat('#322a26'), 'window', 0.85);
+	const plaster = nightLit(mat('#e8e0cf'), 'facade', 1.25);
 
 	const G = {
 		stone: [] as THREE.BufferGeometry[],
@@ -477,13 +477,13 @@ function martinstor(at: Vec2): Built {
 function schwabentor(at: Vec2): Built {
 	// Align local +X along Oberlinden tramway (0.29, 0.96) so the tram passes cleanly through the vault.
 	const angle = Math.atan2(-0.96, 0.29);
-	const stone = mat('#dfd1b8');
-	const baseStone = mat('#bfb199');
-	const roof = mat('#9c4c38');
-	const greenTile = mat('#4e7c5a');
-	const copper = mat('#5c7b72');
-	const dark = mat('#302824');
-	const dial = mat('#f4efe2');
+	const stone = nightLit(mat('#dfd1b8'), 'facade', 1.15);
+	const baseStone = nightLit(mat('#bfb199'), 'facade', 1.0);
+	const roof = nightLit(mat('#9c4c38'), 'accent', 0.35);
+	const greenTile = nightLit(mat('#4e7c5a'), 'facade', 0.85);
+	const copper = nightLit(mat('#5c7b72'), 'accent', 0.65);
+	const dark = nightLit(mat('#302824'), 'window', 0.8);
+	const dial = nightLit(mat('#f4efe2'), 'window', 0.95);
 
 	const G = {
 		stone: [] as THREE.BufferGeometry[],
@@ -553,12 +553,12 @@ function schwabentor(at: Vec2): Built {
 function kaufhaus(at: Vec2): Built {
 	// Align local +X along the real Münsterplatz front edge (0.96, 0.28) so -Z faces the Münster directly!
 	const angle = Math.atan2(-0.28, 0.96);
-	const crimson = mat('#9e2b25');
-	const roof = mat('#8f4733');
-	const glazed = mat('#c85a32');
-	const stone = mat('#dfd1ba');
-	const gold = mat('#dfb44c');
-	const dark = mat('#2f221e');
+	const crimson = nightLit(mat('#9e2b25'), 'facade', 1.25);
+	const roof = nightLit(mat('#8f4733'), 'accent', 0.35);
+	const glazed = nightLit(mat('#c85a32'), 'accent', 0.75);
+	const stone = nightLit(mat('#dfd1ba'), 'facade', 1.15);
+	const gold = nightLit(mat('#dfb44c'), 'window', 0.95);
+	const dark = nightLit(mat('#2f221e'), 'arcade', 1.05);
 
 	const G = {
 		crimson: [] as THREE.BufferGeometry[],
@@ -678,9 +678,9 @@ function kaufhaus(at: Vec2): Built {
  * sculpted light-limestone monolith pedestal, and abstract angular bronze equestrian monument.
  */
 function fountain(at: Vec2): Built {
-	const stone = mat('#cfc6b6');
-	const water = mat('#7bb8c4', { roughness: 0.25 });
-	const bronze = mat('#5c4a32', { metalness: 0.55, roughness: 0.42 });
+	const stone = nightLit(mat('#cfc6b6'), 'accent', 0.9);
+	const water = nightLit(mat('#7bb8c4', { roughness: 0.25 }), 'glass', 0.7);
+	const bronze = nightLit(mat('#5c4a32', { metalness: 0.55, roughness: 0.42 }), 'accent', 0.95);
 	const dark = mat('#6e6559');
 
 	const G = {
@@ -713,6 +713,50 @@ function fountain(at: Vec2): Built {
 	return { group: g, tinted: [stone] };
 }
 
+/** Münstermarkt canopy stalls arranged cleanly along the north & south market lanes of Münsterplatz. */
+function muensterMarket(ring: Vec2[] | undefined, fallback: Vec2): THREE.Group {
+	const f = frame(ring, fallback);
+	const g = new THREE.Group();
+	const red: THREE.BufferGeometry[] = [];
+	const cream: THREE.BufferGeometry[] = [];
+	const ochre: THREE.BufferGeometry[] = [];
+	const green: THREE.BufferGeometry[] = [];
+	const wood: THREE.BufferGeometry[] = [];
+
+	const addStall = (x: number, z: number, rotY: number, bucket: THREE.BufferGeometry[]) => {
+		const w = 3.2, d = 2.4;
+		const roof = gableGeo(w + 0.3, d + 0.3, 0.85, 0, 2.35, 0).rotateY(rotY).translate(x, 0, z);
+		bucket.push(roof);
+		wood.push(boxGeo(w - 0.3, 0.95, d - 0.4, 0, 0, 0).rotateY(rotY).translate(x, 0, z));
+		for (const sx of [-w / 2 + 0.15, w / 2 - 0.15]) {
+			for (const sz of [-d / 2 + 0.15, d / 2 - 0.15]) {
+				wood.push(boxGeo(0.1, 2.4, 0.1, sx, 0, sz).rotateY(rotY).translate(x, 0, z));
+			}
+		}
+	};
+	const palettes = [red, cream, ochre, green, cream, red];
+	let idx = 0;
+	// North farmers' market row (Nordseite) & South flower/craft row (Südseite), clear of nave & Vorhalle.
+	for (let x = -34; x <= 28; x += 5.2) {
+		addStall(x, -26.5, 0, palettes[idx++ % palettes.length]);
+		if (x < -4 || x > 14) addStall(x, 27.5, 0, palettes[idx++ % palettes.length]);
+	}
+	// West forecourt stalls flanking the Hauptportal approach.
+	for (const z of [-13.5, -8.5, 8.5, 13.5]) {
+		addStall(-56.5, z, Math.PI / 2, palettes[idx++ % palettes.length]);
+	}
+
+	mergeBucket(red, nightLit(mat('#c24738', { roughness: 0.78 }), 'accent', 0.45), g);
+	mergeBucket(cream, nightLit(mat('#efe5d1', { roughness: 0.8 }), 'accent', 0.55), g);
+	mergeBucket(ochre, nightLit(mat('#d89c42', { roughness: 0.78 }), 'accent', 0.5), g);
+	mergeBucket(green, nightLit(mat('#4f7c54', { roughness: 0.8 }), 'accent', 0.42), g);
+	mergeBucket(wood, mat('#7c5a3e', { roughness: 0.88 }), g);
+
+	g.position.set(f.c[0], 0, f.c[1]);
+	g.rotation.y = f.angle;
+	return g;
+}
+
 const FATE_TINT: Record<Fate, number> = { kept: 0, centerpiece: 0, repurposed: 0.55, demolished: 0 };
 const GREY = new THREE.Color('#9a9790');
 
@@ -720,6 +764,9 @@ const GREY = new THREE.Color('#9a9790');
 export class Landmarks {
 	readonly group = new THREE.Group();
 	private items: (Built & { id: LandmarkId; base: THREE.Color[]; delay: number; from: Fate; to: Fate })[] = [];
+	private market: THREE.Group;
+	private marketFrom = true;
+	private marketTo = true;
 	private elapsed = Infinity;
 	private accent = new THREE.Color('#b23a2e');
 
@@ -735,10 +782,14 @@ export class Landmarks {
 		add('schwabentor', schwabentor(at('schwabentor', [311, 217])));
 		add('kaufhaus', kaufhaus(at('kaufhaus', [211, -8])));
 		add('bertoldsbrunnen', fountain(at('bertoldsbrunnen', [0, 0])));
+		this.market = muensterMarket(L.muenster?.ring, at('muenster', [232, -72]));
+		this.group.add(this.market);
 	}
 
-	transition(from: Record<LandmarkId, Fate>, to: Record<LandmarkId, Fate>, accent: string, instant = false) {
+	transition(from: Record<LandmarkId, Fate>, to: Record<LandmarkId, Fate>, accent: string, instant = false, marketFrom = true, marketTo = true) {
 		for (const it of this.items) { it.from = from[it.id]; it.to = to[it.id]; }
+		this.marketFrom = marketFrom;
+		this.marketTo = marketTo;
 		this.accent.set(accent);
 		this.elapsed = instant ? TRANSITION_SECONDS + 1 : 0;
 	}
@@ -746,7 +797,6 @@ export class Landmarks {
 	update(dt: number) {
 		this.elapsed += dt;
 		const el = Math.min(this.elapsed, TRANSITION_SECONDS + 1);
-		const night = sharedUniforms.uNight.value;
 		for (const it of this.items) {
 			const t = easeInOut(localT(el, it.delay));
 			const fate = t < 0.5 ? it.from : it.to;
@@ -759,12 +809,17 @@ export class Landmarks {
 			const glow = glow0 + (glow1 - glow0) * t;
 			it.tinted.forEach((m, k) => {
 				m.color.copy(it.base[k]).lerp(GREY, tint);
-				m.emissive.setRGB(1, 0.78, 0.5).multiplyScalar(glow * (0.08 + night * 0.55));
+				// Subtle warm accent only — nightLit provides sculpted 3D floodlighting without flattening relief.
+				m.emissive.setRGB(1, 0.78, 0.5).multiplyScalar(glow * 0.04);
 			});
 			if (it.banner) {
 				it.banner.visible = fate === 'repurposed';
 				(it.banner.material as THREE.MeshStandardMaterial).color.copy(this.accent);
 			}
 		}
+		const mt = easeInOut(localT(el, 0.18));
+		const ms = this.marketFrom && this.marketTo ? 1 : !this.marketFrom && !this.marketTo ? 0 : this.marketTo ? mt : 1 - mt;
+		this.market.scale.set(1, Math.max(ms, 0.001), 1);
+		this.market.visible = ms > 0.01;
 	}
 }

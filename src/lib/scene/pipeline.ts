@@ -92,6 +92,9 @@ class OutlineEffect extends Effect {
 	override update() {
 		this.uniforms.get('uRange')!.value = this.cam.far - this.cam.near;
 	}
+	set color(c: THREE.ColorRepresentation) {
+		(this.uniforms.get('uColor')!.value as THREE.Color).set(c);
+	}
 	set strength(v: number) {
 		this.uniforms.get('uStrength')!.value = v;
 	}
@@ -194,6 +197,7 @@ export class Pipeline {
 	private smaaPass: EffectPass | null = null;
 	private bloomPass: EffectPass;
 	private bloomLevel = 0;
+	private aoColor = new THREE.Color('#5a4636');
 	readonly outline: OutlineEffect;
 	private fog: FogOfWarEffect;
 	private hq = false;
@@ -204,7 +208,7 @@ export class Pipeline {
 		// No MSAA: resolving a multisampled depth buffer for the outline cost ~16 ms/frame; SMAA covers edges in HQ.
 		this.composer = new EffectComposer(renderer, { frameBufferType: THREE.HalfFloatType, multisampling: 0 });
 		this.split = new SplitRenderPass(sceneRef, cam, sun);
-		this.bloom = new BloomEffect({ intensity: 0.3, luminanceThreshold: 0.75, luminanceSmoothing: 0.25, mipmapBlur: true, radius: 0.7 });
+		this.bloom = new BloomEffect({ intensity: 0.3, luminanceThreshold: 0.92, luminanceSmoothing: 0.22, mipmapBlur: true, radius: 0.58 });
 		this.outline = new OutlineEffect(cam);
 		this.bloomPass = new EffectPass(cam, this.bloom);
 		this.fog = new FogOfWarEffect(cam);
@@ -221,7 +225,7 @@ export class Pipeline {
 	private ensureHqPasses() {
 		if (this.ao && this.smaaPass) return;
 		this.ao = new N8AOPostPass(this.sceneRef, this.cam, this.sizeW, this.sizeH);
-		Object.assign(this.ao.configuration, { aoRadius: 7, distanceFalloff: 1.5, intensity: 2.6, aoSamples: 8, denoiseSamples: 4, halfRes: true, color: new THREE.Color('#5a4636') });
+		Object.assign(this.ao.configuration, { aoRadius: 7, distanceFalloff: 1.5, intensity: 2.6, aoSamples: 8, denoiseSamples: 4, halfRes: true, color: this.aoColor.clone() });
 		this.smaaPass = new EffectPass(this.cam, new SMAAEffect({ preset: SMAAPreset.MEDIUM }));
 		// Keep exact pass order: split → ao → bloom → outline → smaa → [fog + toneMapping].
 		this.composer.addPass(this.ao, 1);
@@ -240,15 +244,26 @@ export class Pipeline {
 		this.syncBloom();
 	}
 
-	setBloom(intensity: number) {
+	setBloom(intensity: number, threshold = 0.92) {
 		this.bloom.intensity = intensity;
+		this.bloom.luminanceMaterial.threshold = threshold;
 		this.bloomLevel = intensity;
 		this.syncBloom();
 	}
 
-	/** Bloom only runs when it shows: in HQ, or for night lighting where lit windows need it. */
+	setOutline(color: THREE.ColorRepresentation, strength: number) {
+		this.outline.color = color;
+		this.outline.strength = strength;
+	}
+
+	setAoColor(color: THREE.ColorRepresentation) {
+		this.aoColor.set(color);
+		if (this.ao) Object.assign(this.ao.configuration, { color: this.aoColor.clone() });
+	}
+
+	/** Bloom runs in HQ or whenever lighting preset calls for visible glow (Golden hour & Night). */
 	private syncBloom() {
-		this.bloomPass.enabled = this.hq || this.bloomLevel >= 0.5;
+		this.bloomPass.enabled = this.hq || this.bloomLevel >= 0.3;
 	}
 
 	setPaper(color: THREE.ColorRepresentation) {

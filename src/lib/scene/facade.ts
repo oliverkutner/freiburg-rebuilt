@@ -87,6 +87,7 @@ export function createFacadeMaterial() {
 				`#include <color_fragment>
 				float facadeLit = 0.0;
 				float isGlass = 0.0;
+				vec3 litColor = vec3(1.0, 0.74, 0.42);
 				// Below the building's anchor height is plinth (only shows on the downhill side).
 				if (vFacade.y > 0.5 && vY < 0.0) diffuseColor.rgb *= 0.82;
 				if (vFacade.y > 0.5 && vY >= 0.0) {
@@ -100,7 +101,28 @@ export function createFacadeMaterial() {
 					diffuseColor.rgb = mix(diffuseColor.rgb, glassCol, m.x);
 					// Far away: darken slightly to the average of wall + windows instead of shimmering.
 					diffuseColor.rgb *= mix(0.9, 1.0, m.w);
-					facadeLit = m.x * m.y + (1.0 - m.w) * 0.35;
+					float shopFloor = 1.0 - smoothstep(2.6, 3.8, vY);
+					float tintH = hash12(floor(vec2(vFacade.x * 0.3, vY * 0.3)) + vSeed * 13.0);
+					vec3 warmLit = mix(vec3(1.0, 0.68, 0.32), vec3(1.0, 0.85, 0.58), tintH);
+					vec3 winTint = mix(warmLit, vec3(0.74, 0.88, 1.0), glassStyle * step(0.58, tintH) * 0.78);
+					// Near/mid LOD: individual windows + lively warm shopfronts.
+					float nearLit = m.x * max(m.y, shopFloor * 0.75 * step(0.24, tintH)) * (1.0 + shopFloor * 0.32);
+					// Far/overview LOD: sparse macro-scale lit window bands & office strips on DARK walls (never flat beige wash!).
+					vec2 macroScale = mix(vec2(8.5, 5.2), vec2(12.0, 7.2), glassStyle);
+					vec2 cCell = vec2(vFacade.x, vY) / macroScale;
+					vec2 cId = floor(cCell);
+					vec2 cF = fract(cCell);
+					vec2 cW = max(fwidth(cCell), vec2(0.02));
+					float cBandY = (1.0 - smoothstep(-cW.y, cW.y, abs(cF.y - 0.52) - mix(0.22, 0.28, glassStyle)));
+					float cBandX = (1.0 - smoothstep(-cW.x, cW.x, abs(cF.x - 0.5) - mix(0.30, 0.38, glassStyle)));
+					float cHash = hash12(cId + vSeed * 23.0);
+					float cOn = step(mix(0.68, 0.58, glassStyle), cHash) * (0.55 + 0.45 * hash12(cId * 1.7 + vSeed * 7.0));
+					float cFade = 1.0 - smoothstep(0.42, 0.95, max(cW.x, cW.y));
+					float farShop = shopFloor * step(0.48, hash12(vec2(floor(vFacade.x / 7.0), vSeed * 11.0))) * 0.55;
+					float farLit = max(cBandX * cBandY * cOn * cFade * mix(0.82, 0.95, glassStyle), farShop);
+					vec3 farTint = mix(vec3(1.0, 0.74, 0.38), vec3(0.78, 0.89, 1.0), glassStyle * step(0.55, cHash) * 0.72);
+					litColor = mix(farTint, winTint, m.w);
+					facadeLit = mix(farLit, nearLit, m.w);
 					isGlass = m.x;
 				}`
 			)
@@ -112,9 +134,9 @@ export function createFacadeMaterial() {
 			.replace(
 				'#include <emissivemap_fragment>',
 				`#include <emissivemap_fragment>
-				totalEmissiveRadiance += vec3(1.0, 0.74, 0.42) * facadeLit * uNight * 1.6;`
+				totalEmissiveRadiance += litColor * facadeLit * uNight * 1.38;`
 			);
 	};
-	mat.customProgramCacheKey = () => 'facade-v1';
+	mat.customProgramCacheKey = () => 'facade-v3';
 	return mat;
 }

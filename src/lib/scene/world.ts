@@ -1,7 +1,8 @@
 import * as THREE from 'three';
+import { pointInPoly } from '#lib/engine/geo.ts';
 import { hex } from '#lib/engine/palette.ts';
-import type { CityState } from '#lib/engine/types.ts';
-import { LOT, SURFACE } from '#lib/engine/types.ts';
+import type { CityState, Fate } from '#lib/engine/types.ts';
+import { LOT, STYLE, SURFACE } from '#lib/engine/types.ts';
 import type { Universe } from '#lib/engine/universe.ts';
 import { Agents } from './agents';
 import { BuildingsLayer } from './buildings';
@@ -16,9 +17,42 @@ import { Schlossberg } from './schlossberg';
 import { stadtbahnBridgeLift, Trains } from './trains';
 import { applyTerrain, densify, Terrain, terrainUniforms } from './terrain';
 import { Landmarks } from './landmarks';
-import { LIGHTING, type LightingId } from './lighting';
+import { LIGHTING, sweepLighting, type LightingId, type LightingPreset } from './lighting';
 import { LAYER_CURRENT, LAYER_TODAY, Pipeline } from './pipeline';
 import { createPropKinds, lampHeadMaterial } from './props';
+
+export interface PickedSite {
+	id: string;
+	name: string;
+	subtitle: string;
+	x: number;
+	z: number;
+	historic: boolean;
+	protectedSite: boolean;
+	status: 'kept' | 'rebuilt' | 'demolished' | 'place';
+	todayHeight: number | null;
+	activeHeight: number | null;
+	todayStyle: string | null;
+	activeStyle: string | null;
+	lotAfter: string | null;
+	landmarkFate: Fate | null;
+}
+
+const STYLE_LABELS: Record<number, string> = {
+	[STYLE.historic]: 'Historic Altstadt',
+	[STYLE.modern]: 'Modern infill',
+	[STYLE.plattenbau]: 'Plattenbau slab',
+	[STYLE.glass]: 'Glass high-rise',
+	[STYLE.baroque]: 'Baroque monumental',
+	[STYLE.green]: 'Green timber / terrace'
+};
+
+const LOT_LABELS: Record<number, string> = {
+	[LOT.none]: 'Open ground',
+	[LOT.green]: 'Converted to park',
+	[LOT.plaza]: 'Cleared for plaza / axis',
+	[LOT.parking]: 'Converted to surface parking'
+};
 
 type RGB = [number, number, number];
 const C = {
@@ -185,7 +219,8 @@ class CityLayer {
 		p.cameras.transition(prev.cameras, st.cameras, instantNow);
 		p.fences.transition(prev.fences, st.fences, instantNow);
 		p.banners.transition(prev.banners, st.banners, instantNow);
-		this.landmarks.transition(prev.landmarks, st.landmarks, st.accent, instantNow);
+		const hasMarket = (s: CityState) => s.tramKept && s.landmarks.muenster === 'kept' && s.agents.cars < 180;
+		this.landmarks.transition(prev.landmarks, st.landmarks, st.accent, instantNow, hasMarket(prev), hasMarket(st));
 		this.agents.setState(st);
 	}
 
@@ -214,6 +249,7 @@ export class World {
 	readonly rig = new IsoCameraRig();
 	readonly sun: THREE.DirectionalLight;
 	readonly hemi: THREE.HemisphereLight;
+	private muensterGlow: THREE.PointLight;
 	readonly pipeline: Pipeline;
 	private current: CityLayer;
 	private today: CityLayer | null = null;
@@ -223,6 +259,11 @@ export class World {
 	simTime = 0;
 	private fogAmount = 0.25;
 	private lighting: LightingId = 'day';
+	private activeFogColor = LIGHTING.day.fog;
+	private timeSweep = false;
+	private sweepPhase = 0;
+	private sweepShadowTimer = 0;
+	private raycaster = new THREE.Raycaster();
 	private split: number | null = null;
 	readonly terrain: Terrain;
 	private schlossberg: Schlossberg;
@@ -261,8 +302,11 @@ export class World {
 		// Nothing moving casts shadows, so the map is only re-rendered while a transition or
 		// setting change is in flight, or when the view has moved far enough to need a new frustum.
 		this.sun.shadow.autoUpdate = false;
-		for (const l of [this.hemi, this.sun]) l.layers.enableAll();
-		this.scene.add(this.hemi, this.sun, this.sun.target);
+		const mPos = u.landmarks.muenster ?? { x: 232, z: -72 };
+		this.muensterGlow = new THREE.PointLight('#ffbd68', 0, 170, 1.6);
+		this.muensterGlow.position.set(mPos.x - 10, this.terrain.heightAt(mPos.x, mPos.z) + 18, mPos.z + 24);
+		for (const l of [this.hemi, this.sun, this.muensterGlow]) l.layers.enableAll();
+		this.scene.add(this.hemi, this.sun, this.sun.target, this.muensterGlow);
 
 		const ground = this.terrain.createMesh(new THREE.MeshStandardMaterial({ color: '#e6e1d6', roughness: 1 }));
 		// Rivers/canals sit below road bridges (y 0.036, bias 2); Bächle sit on top of Altstadt paving (y 0.092, bias 5).
@@ -400,8 +444,16 @@ export class World {
 
 	setLighting(id: LightingId) {
 		this.lighting = id;
-		this.invalidateShadows(0.2);
-		const L = LIGHTING[id];
+		this.applyLightingPreset(LIGHTING[id], true);
+	}
+
+	setTimeSweep(on: boolean) {
+		this.timeSweep = on;
+		if (!on) this.setLighting(this.lighting);
+		else this.sweepPhase = this.lighting === 'golden' ? 0.34 : this.lighting === 'night' ? 0.68 : 0;
+	}
+
+	private applyLightingPreset(L: LightingPreset, reFitShadow: boolean) {
 		const ctx = this.bgCanvas.getContext('2d')!;
 		const g = ctx.createLinearGradient(0, 0, 0, 256);
 		g.addColorStop(0, L.background[0]);
@@ -411,18 +463,26 @@ export class World {
 		this.bgTexture.needsUpdate = true;
 		const az = THREE.MathUtils.degToRad(L.sun.azimuth), el = THREE.MathUtils.degToRad(L.sun.elevation);
 		this.sunDir.set(Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)).normalize();
-		this.shadowHalf = 0; // re-fit with the new direction
+		if (reFitShadow) {
+			this.shadowHalf = 0;
+			this.invalidateShadows(0.2);
+		}
 		this.sun.position.copy(this.shadowCentre).addScaledVector(this.sunDir, 2000);
+		this.activeFogColor = L.fog;
 		this.pipeline.setPaper(L.fog);
+		this.pipeline.setOutline(L.outline.color, L.outline.strength);
+		this.pipeline.setAoColor(L.aoColor);
 		this.sun.color.set(L.sun.color);
 		this.sun.intensity = L.sun.intensity;
+		this.sun.shadow.intensity = L.sun.shadow;
 		this.hemi.color.set(L.hemi.sky);
 		this.hemi.groundColor.set(L.hemi.ground);
 		this.hemi.intensity = L.hemi.intensity;
 		sharedUniforms.uNight.value = L.night;
-		lampHeadMaterial.emissiveIntensity = L.night * 4;
+		lampHeadMaterial.emissiveIntensity = L.night * 5.2;
+		this.muensterGlow.intensity = L.night * 14;
 		this.renderer.toneMappingExposure = L.exposure;
-		this.pipeline.setBloom(L.bloom);
+		this.pipeline.setBloom(L.bloom, L.bloomThreshold);
 		this.setFog(this.fogAmount);
 	}
 
@@ -431,7 +491,135 @@ export class World {
 		if (amount <= 0.001) { this.scene.fog = null; return; }
 		const near = 2500 - 900 + (1 - amount) * 1400;
 		const far = near + 300 + (1 - amount) * 2600;
-		this.scene.fog = new THREE.Fog(LIGHTING[this.lighting].fog, near, far);
+		this.scene.fog = new THREE.Fog(this.activeFogColor, near, far);
+	}
+
+	/** Pick the building or landmark under screen coordinates (clientX, clientY). */
+	pickAt(clientX: number, clientY: number, el: HTMLElement, todayState: CityState, activeState: CityState): PickedSite | null {
+		const rect = el.getBoundingClientRect();
+		const ndc = new THREE.Vector2(
+			((clientX - rect.left) / rect.width) * 2 - 1,
+			-(((clientY - rect.top) / rect.height) * 2 - 1)
+		);
+		this.raycaster.setFromCamera(ndc, this.rig.camera);
+		const ro = this.raycaster.ray.origin;
+		const rd = this.raycaster.ray.direction;
+		if (Math.abs(rd.y) < 1e-4) return null;
+
+		let bestT = Infinity;
+		let bestB: (typeof this.u.buildings)[number] | null = null;
+		const aB = activeState.buildings;
+		const tB = todayState.buildings;
+
+		for (const b of this.u.buildings) {
+			const h = aB.present[b.index] ? aB.wallH[b.index] + aB.roofH[b.index] : tB.present[b.index] ? 2 : 0;
+			if (h <= 0) continue;
+			const [bx, bz] = b.centroid;
+			const gy = this.terrain.heightAt(bx, bz);
+			// Check ray at roof top, mid-height, and base against exact 2D polygon footprint.
+			const levels = aB.present[b.index] ? [gy + h, gy + h * 0.55, gy + 0.5] : [gy + 0.3];
+			for (const yPlane of levels) {
+				const t = (yPlane - ro.y) / rd.y;
+				if (t <= 0 || t >= bestT) continue;
+				const hx = ro.x + rd.x * t;
+				const hz = ro.z + rd.z * t;
+				const rad = Math.sqrt(b.area) * 1.4 + 8;
+				if (Math.abs(hx - bx) > rad || Math.abs(hz - bz) > rad) continue;
+				if (pointInPoly(hx, hz, b.ring)) {
+					bestT = t;
+					bestB = b;
+					break;
+				}
+			}
+		}
+
+		if (bestB) {
+			const i = bestB.index;
+			const present = !!aB.present[i];
+			const th = Math.round(tB.wallH[i] + tB.roofH[i]);
+			const ah = present ? Math.round(aB.wallH[i] + aB.roofH[i]) : 0;
+			const rebuilt = present && (aB.style[i] !== tB.style[i] || Math.abs(ah - th) >= 2);
+			const status: PickedSite['status'] = !present ? 'demolished' : rebuilt ? 'rebuilt' : 'kept';
+			const lmFate = bestB.landmark ? activeState.landmarks[bestB.landmark] : null;
+			const kindLabel = bestB.type && bestB.type !== 'yes' ? bestB.type.replace(/_/g, ' ') : 'building';
+			return {
+				id: bestB.id,
+				name: bestB.name || (bestB.historic ? `Historic ${kindLabel}` : `Freiburg ${kindLabel}`),
+				subtitle: bestB.protected
+					? 'Protected memorial / synagogue'
+					: bestB.landmark
+						? 'Tracked Altstadt landmark'
+						: bestB.historic
+							? 'Historic Altstadt building'
+							: `${Math.round(bestB.area).toLocaleString()} m² footprint`,
+				x: bestB.centroid[0],
+				z: bestB.centroid[1],
+				historic: bestB.historic,
+				protectedSite: bestB.protected,
+				status,
+				todayHeight: th,
+				activeHeight: present ? ah : null,
+				todayStyle: STYLE_LABELS[tB.style[i]] ?? 'Historic',
+				activeStyle: present ? (STYLE_LABELS[aB.style[i]] ?? 'Modern') : null,
+				lotAfter: present ? null : (LOT_LABELS[aB.lot[i]] ?? 'Cleared lot'),
+				landmarkFate: lmFate
+			};
+		}
+
+		// Fallback: check named landmarks & places (parks, bridges, Schlossbergturm, Kanonenplatz).
+		const gT = (this.rig.pose.target[1] - ro.y) / rd.y;
+		if (gT > 0) {
+			const gx = ro.x + rd.x * gT;
+			const gz = ro.z + rd.z * gT;
+			let bestPlace: (typeof this.u.places)[number] | null = null;
+			let bestDist = 42;
+			for (const p of this.u.places) {
+				const d = Math.hypot(p.x - gx, p.z - gz);
+				if (d < bestDist) { bestDist = d; bestPlace = p; }
+			}
+			if (bestPlace) {
+				return {
+					id: `place:${bestPlace.name}`,
+					name: bestPlace.name,
+					subtitle: `Freiburg ${bestPlace.kind}`,
+					x: bestPlace.x,
+					z: bestPlace.z,
+					historic: bestPlace.kind === 'landmark',
+					protectedSite: false,
+					status: 'place',
+					todayHeight: null,
+					activeHeight: null,
+					todayStyle: null,
+					activeStyle: null,
+					lotAfter: null,
+					landmarkFate: null
+				};
+			}
+		}
+		return null;
+	}
+
+	getCanvas(): HTMLCanvasElement {
+		return this.renderer.domElement;
+	}
+
+	/** Render a clean frame and export a PNG data URL cropped to the active aspect ratio. */
+	capturePng(aspect: 'free' | '16:9' | '9:16'): string {
+		this.pipeline.render(0);
+		const src = this.renderer.domElement;
+		const sw = src.width, sh = src.height;
+		let cw = sw, ch = sh;
+		if (aspect !== 'free') {
+			const target = aspect === '16:9' ? 16 / 9 : 9 / 16;
+			if (sw / sh > target) cw = Math.round(sh * target);
+			else ch = Math.round(sw / target);
+		}
+		const out = document.createElement('canvas');
+		out.width = cw;
+		out.height = ch;
+		const ctx = out.getContext('2d')!;
+		ctx.drawImage(src, Math.round((sw - cw) / 2), Math.round((sh - ch) / 2), cw, ch, 0, 0, cw, ch);
+		return out.toDataURL('image/png');
 	}
 
 	playPath(path: CameraPath, onEnd?: () => void) {
@@ -450,6 +638,13 @@ export class World {
 
 	update(dt: number) {
 		this.simTime += dt;
+		if (this.timeSweep) {
+			this.sweepPhase = (this.sweepPhase + dt / 26) % 1;
+			this.sweepShadowTimer += dt;
+			const updateShadow = this.sweepShadowTimer >= 0.14;
+			if (updateShadow) this.sweepShadowTimer = 0;
+			this.applyLightingPreset(sweepLighting(this.sweepPhase), updateShadow);
+		}
 		this.rig.update(dt);
 		terrainUniforms.uPixel.value = this.rig.pose.viewHeight / this.pxHeight;
 		this.current.update(dt, this.simTime);

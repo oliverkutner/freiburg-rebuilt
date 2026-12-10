@@ -14,25 +14,25 @@
 	const active = $derived(options.find((o) => o.id === app.systemId) ?? options[0]);
 </script>
 
-<section class="panel flex w-60 flex-col overflow-hidden" aria-label="Political systems">
+<section class="panel flex w-64 flex-col overflow-hidden" aria-label="Political systems">
 	<div class="flex items-center justify-between gap-2 px-3 py-2.5">
 		<div class="min-w-0">
-			<h1 class="text-[13px] font-semibold tracking-tight leading-tight">Freiburg, rebuilt</h1>
-			<p class="text-[11px] text-(--ui-muted-foreground) leading-snug">Same city · six political rule sets</p>
+			<h1 class="type-title">Freiburg, rebuilt</h1>
+			<p class="type-label text-(--ui-muted-foreground)">Same city · six political rule sets</p>
 		</div>
 		<button
 			type="button"
-			class="flex size-6 shrink-0 items-center justify-center rounded-md text-(--ui-muted-foreground) hover:bg-(--ui-muted) hover:text-(--ui-foreground)"
+			class="focus-ring flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-(--ui-muted-foreground) transition-colors hover:bg-(--ui-muted) hover:text-(--ui-foreground)"
 			aria-label={open ? 'Collapse system list' : 'Expand system list'}
 			aria-expanded={open}
 			onclick={() => (open = !open)}
 		>
-			<ChevronDown class="size-3.5 transition-transform duration-150 {open ? '' : '-rotate-90'}" aria-hidden="true" />
+			<ChevronDown class="size-4 transition-transform duration-150 {open ? '' : '-rotate-90'}" aria-hidden="true" />
 		</button>
 	</div>
 
 	{#if open}
-		<div class="border-t border-(--ui-border) px-1.5 py-1.5">
+		<div class="border-t border-(--ui-border) p-1.5">
 			<RadioGroup
 				value={app.systemId}
 				onValueChange={(v) => {
@@ -46,25 +46,25 @@
 				{#each options as o (o.id)}
 					{@const selected = app.systemId === o.id}
 					<label
-						class="group relative flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 transition-colors hover:bg-(--ui-muted) {selected ? 'bg-(--ui-muted)' : ''}"
+						class="relative flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 transition-colors hover:bg-(--ui-muted) has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-[-2px] has-[:focus-visible]:outline-(--ui-ring) {selected ? 'bg-(--ui-muted)' : ''}"
 					>
 						<Radio value={o.id} class="sr-only"><RadioIndicator /></Radio>
 						<span
-							class="h-6 w-1 shrink-0 rounded-full transition-opacity"
+							class="h-7 w-1 shrink-0 rounded-full transition-opacity"
 							style:background={o.accent}
-							style:opacity={selected ? 1 : 0.32}
+							style:opacity={selected ? 1 : 0.35}
 						></span>
 						<span class="flex min-w-0 flex-1 flex-col">
-							<span class="truncate text-[12.5px] leading-tight {selected ? 'font-semibold' : 'font-medium'}">{o.name}</span>
-							<span class="truncate text-[11px] leading-snug text-(--ui-muted-foreground)">{o.short}</span>
+							<span class="type-body truncate {selected ? 'font-semibold' : 'font-medium'}">{o.name}</span>
+							<span class="type-label truncate text-(--ui-muted-foreground)">{o.short}</span>
 						</span>
 					</label>
 				{/each}
 			</RadioGroup>
 		</div>
 	{:else}
-		<div class="flex items-center gap-2 border-t border-(--ui-border) px-3 py-2 text-xs">
-			<span class="size-2 shrink-0 rounded-full" style:background={active.accent}></span>
+		<div class="type-body flex items-center gap-2 border-t border-(--ui-border) px-3 py-2">
+			<span class="size-2.5 shrink-0 rounded-full" style:background={active.accent}></span>
 			<span class="truncate font-medium">{active.name}</span>
 		</div>
 	{/if}

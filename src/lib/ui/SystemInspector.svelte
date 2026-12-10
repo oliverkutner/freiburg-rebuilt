@@ -67,9 +67,9 @@
 		if (!s) return ['Pedestrian Altstadt', 'Tram network', 'Protected heritage'];
 		const tags: string[] = [];
 		const rp = s.roadPolicy;
-		tags.push(rp.carLanes === 0 ? 'Car-free streets' : `${rp.carLanes}-lane main roads`);
+		tags.push(rp.carLanes === 0 ? 'Car-free core' : `${rp.carLanes}-lane main roads`);
 		tags.push(rp.tramKept ? 'Trams kept' : 'No trams');
-		tags.push(rp.pedestrianZones ? 'Pedestrian core' : 'Cars in centre');
+		tags.push(rp.pedestrianZones ? 'Pedestrian zones' : 'Cars in centre');
 		if (s.publicSpaceSurveillance >= 0.6) tags.push('Heavy surveillance');
 		else if (s.publicSpaceSurveillance <= 0.15) tags.push('Low surveillance');
 		for (const [k, fate] of Object.entries(s.landmarkFate)) {
@@ -84,85 +84,85 @@
 	function deltaTone(key: string, d: number) {
 		const goodUp = key === 'greenShare' || key === 'historicKept';
 		const goodDown = key === 'carSpace' || key === 'walkToPark';
-		if (goodUp) return d > 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400';
-		if (goodDown) return d < 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400';
+		if (goodUp) return d > 0 ? 'text-(--ui-positive)' : 'text-(--ui-warning)';
+		if (goodDown) return d < 0 ? 'text-(--ui-positive)' : 'text-(--ui-warning)';
 		return 'text-(--ui-muted-foreground)';
 	}
 </script>
 
 {#if app.inspectorOpen}
 	<aside
-		class="panel flex max-h-[calc(100vh-8.5rem)] w-80 flex-col overflow-hidden"
+		class="panel flex max-h-[calc(100vh-8.5rem)] w-[22rem] flex-col overflow-hidden"
 		style:border-top="3px solid {accent}"
 		aria-label="System inspector"
 	>
 		<div class="flex items-start justify-between gap-2 px-3.5 pt-3 pb-2">
 			<div class="min-w-0">
-				<h2 class="truncate text-sm font-semibold tracking-tight">{app.system?.name ?? 'Freiburg today'}</h2>
-				<p class="truncate text-[11px] text-(--ui-muted-foreground)">
+				<h2 class="type-title truncate">{app.system?.name ?? 'Freiburg today'}</h2>
+				<p class="type-label truncate text-(--ui-muted-foreground)">
 					{app.system
-						? `Precedent: ${app.system.realWorldPrecedent}`
+						? app.system.realWorldPrecedent
 						: `${app.todayBuildingCount.toLocaleString()} buildings · Altstadt, Bahnhof & Schlossberg`}
 				</p>
 			</div>
 			<Tooltip delay={250}>
 				<TooltipTrigger
-					class="flex size-6 shrink-0 items-center justify-center rounded-md border-0 bg-transparent text-(--ui-muted-foreground) shadow-none hover:bg-(--ui-muted) hover:text-(--ui-foreground)"
-					aria-label="Hide inspector"
+					class="focus-ring flex size-8 shrink-0 items-center justify-center rounded-lg border-0 bg-transparent text-(--ui-muted-foreground) shadow-none hover:bg-(--ui-muted) hover:text-(--ui-foreground)"
+					aria-label="Collapse inspector"
 					onclick={() => (app.inspectorOpen = false)}
 				>
-					<PanelRightClose class="size-3.5" aria-hidden="true" />
+					<PanelRightClose class="size-4" aria-hidden="true" />
 				</TooltipTrigger>
-				<TooltipContent side="left" class="text-xs">Collapse inspector</TooltipContent>
+				<TooltipContent side="left" class="type-label">Collapse inspector</TooltipContent>
 			</Tooltip>
 		</div>
 
 		<div class="flex flex-col gap-3 overflow-y-auto px-3.5 pb-3">
-			<div class="flex flex-wrap gap-1">
+			<div class="flex flex-wrap gap-1.5">
 				{#each ruleTags as tag (tag)}
-					<span class="chip rounded-md px-1.5 py-0.5 text-[10.5px] font-medium leading-tight">{tag}</span>
+					<span class="chip type-label rounded-md px-2 py-0.5 font-medium">{tag}</span>
 				{/each}
 			</div>
 
 			{#if app.system && app.system.signatureFeatures.length > 0}
 				<div class="flex flex-wrap items-center gap-1.5">
-					<span class="text-[10.5px] font-medium text-(--ui-muted-foreground)">Inspect:</span>
+					<span class="type-label font-medium text-(--ui-muted-foreground)">Inspect:</span>
 					{#each app.system.signatureFeatures as fid (fid)}
 						{@const fm = featureMeta[fid]}
 						{#if fm}
 							<button
 								type="button"
-								class="inline-flex cursor-pointer items-center gap-1 rounded-full border border-(--ui-border) bg-(--ui-background) px-2 py-0.5 text-[11px] font-medium transition-colors hover:border-(--ui-primary) hover:text-(--ui-primary) active:scale-[0.97]"
+								class="focus-ring type-label inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border border-(--ui-border) bg-(--ui-background) px-2.5 font-medium transition-colors hover:border-(--ui-primary) hover:text-(--ui-primary) active:scale-[0.97]"
 								onclick={() => {
 									const [x, z, h] = fm.target();
 									app.flyTo(x, z, h);
 								}}
 							>
-								<Compass class="size-3 shrink-0" style="color: {accent}" aria-hidden="true" />{fm.label}
+								<Compass class="size-3.5 shrink-0" style="color: {accent}" aria-hidden="true" />{fm.label}
 							</button>
 						{/if}
 					{/each}
 				</div>
 			{:else if !app.system}
 				<div class="flex flex-wrap items-center gap-1.5">
-					<span class="text-[10.5px] font-medium text-(--ui-muted-foreground)">Jump to:</span>
+					<span class="type-label font-medium text-(--ui-muted-foreground)">Jump to:</span>
 					{#each quickPlaces as qp (qp.name)}
 						<button
 							type="button"
-							class="inline-flex cursor-pointer items-center gap-1 rounded-full border border-(--ui-border) bg-(--ui-background) px-2 py-0.5 text-[11px] font-medium transition-colors hover:border-(--ui-primary) hover:text-(--ui-primary) active:scale-[0.97]"
+							class="focus-ring type-label inline-flex h-7 cursor-pointer items-center gap-1 rounded-full border border-(--ui-border) bg-(--ui-background) px-2.5 font-medium transition-colors hover:border-(--ui-primary) hover:text-(--ui-primary) active:scale-[0.97]"
 							onclick={() => app.flyTo(qp.x, qp.z, qp.h)}
 						>
-							<MapPin class="size-3 shrink-0 text-(--ui-muted-foreground)" aria-hidden="true" />{qp.name}
+							<MapPin class="size-3.5 shrink-0 text-(--ui-muted-foreground)" aria-hidden="true" />{qp.name}
 						</button>
 					{/each}
 				</div>
 			{/if}
 
 			<div class="border-t border-(--ui-border) pt-2.5">
-				<div class="mb-1 flex items-center justify-between">
-					<span class="text-[10.5px] font-semibold tracking-wider text-(--ui-muted-foreground) uppercase">Measured impact</span>
+				<div class="mb-1.5 flex items-center justify-between">
+					<span class="type-caption font-semibold tracking-wider text-(--ui-muted-foreground) uppercase">Measured impact</span>
 					{#if comparingToDifferent}
-						<span class="text-[10px] text-(--ui-muted-foreground)">vs {app.compare ? app.compareLabel : 'today'}</span>
+						<span class="type-caption text-(--ui-muted-foreground)">vs {app.compare ? app.compareLabel : 'today'}</span>
 					{/if}
 				</div>
 
@@ -170,13 +170,13 @@
 					{#each rows as r (r.key)}
 						<li>
 							<Tooltip delay={120}>
-								<TooltipTrigger class="flex h-auto w-full flex-col gap-1 rounded-lg border-0 bg-transparent px-1.5 py-1 text-left font-normal shadow-none hover:bg-(--ui-muted)">
+								<TooltipTrigger class="focus-ring flex h-auto w-full flex-col gap-1 rounded-lg border-0 bg-transparent px-1.5 py-1 text-left font-normal shadow-none hover:bg-(--ui-muted)">
 									<span class="flex w-full items-baseline justify-between gap-2">
-										<span class="text-[11.5px] text-(--ui-muted-foreground) underline decoration-dotted underline-offset-2">{r.label}</span>
-										<span class="flex items-baseline gap-1.5 text-[12.5px] font-semibold tabular-nums">
-											{r.display}
+										<span class="type-label shrink-0 text-(--ui-muted-foreground) underline decoration-dotted underline-offset-2">{r.label}</span>
+										<span class="type-label flex min-w-0 items-baseline justify-end gap-1.5 font-semibold tabular-nums">
+											<span class="truncate">{r.display}</span>
 											{#if r.delta !== null && Math.abs(r.delta) >= 0.01}
-												<span class="text-[10.5px] font-medium {deltaTone(r.key, r.delta)}">{fmtDelta(r.delta)}</span>
+												<span class="type-caption shrink-0 font-semibold {deltaTone(r.key, r.delta)}">{fmtDelta(r.delta)}</span>
 											{/if}
 										</span>
 									</span>
@@ -186,12 +186,12 @@
 											<span class="h-full bg-[#6d9d66] transition-[width] duration-300" style:width="{100 - r.value}%"></span>
 										</span>
 									{:else if r.key === 'greenShare'}
-										<span class="flex h-1 w-full overflow-hidden rounded-full bg-(--ui-border)">
+										<span class="flex h-1.5 w-full overflow-hidden rounded-full bg-(--ui-border)">
 											<span class="h-full bg-[#5f9658] transition-[width] duration-300" style:width="{Math.min(100, r.value * 2)}%"></span>
 										</span>
 									{/if}
 								</TooltipTrigger>
-								<TooltipContent side="left" class="max-w-72 text-xs leading-snug">{r.formula}</TooltipContent>
+								<TooltipContent side="left" class="type-label max-w-72 leading-relaxed">{r.formula}</TooltipContent>
 							</Tooltip>
 						</li>
 					{/each}
@@ -199,16 +199,16 @@
 			</div>
 
 			<Collapsible class="border-t border-(--ui-border) pt-2">
-				<CollapsibleTrigger class="flex w-full cursor-pointer items-center justify-between rounded-md border-0 bg-transparent px-1 py-1 text-[11.5px] font-medium text-(--ui-muted-foreground) shadow-none hover:bg-(--ui-muted) hover:text-(--ui-foreground)">
+				<CollapsibleTrigger class="focus-ring type-label flex h-8 w-full cursor-pointer items-center justify-between rounded-lg border-0 bg-transparent px-1.5 font-medium text-(--ui-muted-foreground) shadow-none hover:bg-(--ui-muted) hover:text-(--ui-foreground)">
 					<span class="flex items-center gap-1.5"><Info class="size-3.5" aria-hidden="true" />About & rule parameters</span>
-					<ChevronDown class="chevron-rot size-3.5 transition-transform duration-150" aria-hidden="true" />
+					<ChevronDown class="chevron-rot size-4 transition-transform duration-150" aria-hidden="true" />
 				</CollapsibleTrigger>
 				<CollapsiblePanel>
-					<div class="flex flex-col gap-2.5 pt-2 text-[11.5px] leading-relaxed">
+					<div class="type-body flex flex-col gap-2.5 pt-2">
 						{#if app.system}
 							{@const s = app.system}
 							<p class="text-(--ui-foreground)">{s.description}</p>
-							<dl class="grid grid-cols-2 gap-x-3 gap-y-1.5 rounded-lg bg-(--ui-muted) p-2.5 text-[11px]">
+							<dl class="type-label grid grid-cols-2 gap-x-3 gap-y-2 rounded-lg bg-(--ui-muted) p-2.5">
 								<div>
 									<dt class="text-(--ui-muted-foreground)">Height cap</dt>
 									<dd class="font-semibold tabular-nums">{s.maxBuildingHeight} m</dd>
@@ -241,12 +241,12 @@
 {:else}
 	<button
 		type="button"
-		class="panel inline-flex cursor-pointer items-center gap-2 px-3 py-2 text-xs font-medium active:scale-[0.97]"
+		class="panel focus-ring type-body inline-flex h-9 cursor-pointer items-center gap-2 px-3 font-medium active:scale-[0.97]"
 		aria-label="Open system inspector"
 		onclick={() => (app.inspectorOpen = true)}
 	>
-		<span class="size-2 rounded-full" style:background={accent}></span>
+		<span class="size-2.5 rounded-full" style:background={accent}></span>
 		<span>{app.system?.name ?? 'Freiburg today'}</span>
-		<PanelRightOpen class="size-3.5 text-(--ui-muted-foreground)" aria-hidden="true" />
+		<PanelRightOpen class="size-4 text-(--ui-muted-foreground)" aria-hidden="true" />
 	</button>
 {/if}

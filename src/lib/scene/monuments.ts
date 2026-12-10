@@ -4,6 +4,7 @@ import { pointInPoly, principalAxis } from '#lib/engine/geo.ts';
 import type { Vec2 } from '#lib/engine/types.ts';
 import type { Universe } from '#lib/engine/universe.ts';
 import { sharedUniforms } from './facade';
+import { nightLit } from './nightlight';
 import type { Terrain } from './terrain';
 
 const mat = (color: string, extra: THREE.MeshStandardMaterialParameters = {}) =>
@@ -146,10 +147,10 @@ function createWiwiliBridge(terrain: Terrain) {
 		for (const sz of trussZ) blue.push(beamGeo(ax, 1.15, sz, endX, -5.0, sz, 0.12, 0.12));
 	}
 
-	mergeBucket(blue, mat('#2c68a8', { metalness: 0.35, roughness: 0.45 }), g);
-	mergeBucket(deck, mat('#d8d0c2', { roughness: 0.92 }), g, false);
-	mergeBucket(stone, mat('#b8aa96', { roughness: 0.9 }), g);
-	mergeBucket(lamp, mat('#fff3d1', { emissive: new THREE.Color('#ffd38a'), emissiveIntensity: 0.25 }), g, false);
+	mergeBucket(blue, nightLit(mat('#2c68a8', { metalness: 0.35, roughness: 0.45 }), 'accent', 0.85), g);
+	mergeBucket(deck, nightLit(mat('#d8d0c2', { roughness: 0.92 }), 'accent', 0.45), g, false);
+	mergeBucket(stone, nightLit(mat('#b8aa96', { roughness: 0.9 }), 'facade', 0.65), g);
+	mergeBucket(lamp, nightLit(mat('#fff3d1', { emissive: new THREE.Color('#ffd38a'), emissiveIntensity: 0.25 }), 'arcade', 1.6), g, false);
 
 	g.position.set(mx, deckY, mz);
 	g.rotation.y = yaw;
@@ -170,11 +171,11 @@ function createHerzJesuKirche(ring: Vec2[], terrain: Terrain) {
 	const angle = Math.atan2(-major[1], major[0]);
 	const y = terrain.heightAt(ax.c[0], ax.c[1]);
 
-	const redStone = mat('#b66954');
-	const trim = mat('#9d5542');
-	const roof = mat('#515f6b');
-	const dark = mat('#36241f');
-	const dial = mat('#e7dccb');
+	const redStone = nightLit(mat('#b66954'), 'cathedral', 1.2);
+	const trim = nightLit(mat('#9d5542'), 'cathedral', 1.1);
+	const roof = nightLit(mat('#515f6b'), 'accent', 0.35);
+	const dark = nightLit(mat('#36241f'), 'window', 0.85);
+	const dial = nightLit(mat('#e7dccb'), 'window', 0.9);
 
 	const G = {
 		redStone: [] as THREE.BufferGeometry[],
@@ -354,13 +355,14 @@ function ubFacadeMaterial() {
 					vec2 nCell = vUbUv / vec2(3.25, 3.25);
 					vec2 nId = floor(nCell);
 					float isGlass = 1.0 - mod(nId.x + nId.y, 2.0);
-					float readingFloor = smoothstep(1.5, 4.0, vUbUv.y) * (1.0 - smoothstep(17.0, 22.0, vUbUv.y));
-					float glow = isGlass * readingFloor * (0.45 + 0.55 * fract(sin(dot(nId, vec2(12.9898, 78.233))) * 43758.5453));
-					totalEmissiveRadiance += vec3(1.0, 0.72, 0.36) * glow * uNight * 1.15;
+					float readingFloor = smoothstep(1.2, 4.0, vUbUv.y) * (1.0 - smoothstep(16.0, 22.0, vUbUv.y));
+					float paneRnd = fract(sin(dot(nId, vec2(12.9898, 78.233))) * 43758.5453);
+					float glow = isGlass * readingFloor * step(0.42, paneRnd) * (0.42 + 0.58 * paneRnd);
+					totalEmissiveRadiance += vec3(1.0, 0.74, 0.40) * glow * uNight * 0.42;
 				}`
 			);
 	};
-	m.customProgramCacheKey = () => 'ub-degelo-checker-v1';
+	m.customProgramCacheKey = () => 'ub-degelo-checker-v3';
 	return m;
 }
 
@@ -507,7 +509,7 @@ function createUniBibliothek(ring: Vec2[], terrain: Terrain) {
 	mergeBucket(roofTop, mat('#2a3138', { metalness: 0.4, roughness: 0.46 }), g, false);
 	mergeBucket(solarPanels, mat('#162436', { metalness: 0.55, roughness: 0.22 }), g, false);
 	mergeBucket(skyFrames, mat('#c5ccd2', { metalness: 0.4, roughness: 0.4 }), g, false);
-	mergeBucket(skylights, mat('#8db0c4', { metalness: 0.35, roughness: 0.16 }), g, false);
+	mergeBucket(skylights, nightLit(mat('#8db0c4', { metalness: 0.35, roughness: 0.16 }), 'glass', 0.75), g, false);
 
 	g.position.set(cx, y, cz);
 	g.userData.terrain = 'none';
@@ -587,11 +589,11 @@ function createHauptbahnhof(ring: Vec2[], terrain: Terrain) {
 		steel.push(boxGeo(11, 0.45, 1.4, px, 5.3, -W / 2 + 0.6));
 	}
 
-	mergeBucket(glass, mat('#7498ad', { metalness: 0.35, roughness: 0.18 }), g);
-	mergeBucket(steel, mat('#cfd6dc', { metalness: 0.45, roughness: 0.38 }), g);
-	mergeBucket(concrete, mat('#d4cec3', { roughness: 0.88 }), g);
-	mergeBucket(solar, mat('#1f3452', { metalness: 0.5, roughness: 0.22 }), g);
-	mergeBucket(dark, mat('#343d46', { roughness: 0.6 }), g, false);
+	mergeBucket(glass, nightLit(mat('#7498ad', { metalness: 0.35, roughness: 0.18 }), 'glass', 1.0), g);
+	mergeBucket(steel, nightLit(mat('#cfd6dc', { metalness: 0.45, roughness: 0.38 }), 'accent', 0.65), g);
+	mergeBucket(concrete, nightLit(mat('#d4cec3', { roughness: 0.88 }), 'facade', 0.45), g);
+	mergeBucket(solar, nightLit(mat('#1f3452', { metalness: 0.5, roughness: 0.22 }), 'accent', 0.35), g);
+	mergeBucket(dark, nightLit(mat('#343d46', { roughness: 0.6 }), 'arcade', 0.95), g, false);
 
 	g.position.set(ax.c[0], y, ax.c[1]);
 	g.rotation.y = angle;
@@ -671,11 +673,11 @@ function createColombischloessle(ring: Vec2[], terrain: Terrain) {
 		trim.push(boxGeo(3.6, 0.8, 1.8, s * 7.6, -0.6, pz + 2.6));
 	}
 
-	mergeBucket(stone, mat('#e1d3bd', { roughness: 0.84 }), g);
-	mergeBucket(trim, mat('#c8b498', { roughness: 0.88 }), g);
+	mergeBucket(stone, nightLit(mat('#e1d3bd', { roughness: 0.84 }), 'facade', 1.0), g);
+	mergeBucket(trim, nightLit(mat('#c8b498', { roughness: 0.88 }), 'facade', 0.9), g);
 	mergeBucket(roof, mat('#666d74', { roughness: 0.72 }), g);
-	mergeBucket(glass, mat('#8fb3c4', { metalness: 0.3, roughness: 0.18 }), g, false);
-	mergeBucket(dark, mat('#352e29', { roughness: 0.7 }), g, false);
+	mergeBucket(glass, nightLit(mat('#8fb3c4', { metalness: 0.3, roughness: 0.18 }), 'window', 0.95), g, false);
+	mergeBucket(dark, nightLit(mat('#352e29', { roughness: 0.7 }), 'window', 0.85), g, false);
 
 	g.position.set(ax.c[0], y, ax.c[1]);
 	g.rotation.y = angle;
@@ -793,11 +795,214 @@ function createKollegiengebaeudeI(ring: Vec2[], holes: Vec2[][], terrain: Terrai
 		copper.push(align(prismGeo(2.2, 0.18, 3.6, 8, kx, wallH + 7.2, kz)));
 	}
 
-	mergeBucket(redStone, mat('#b86e5a', { roughness: 0.85 }), g);
-	mergeBucket(trim, mat('#a55e4b', { roughness: 0.86 }), g);
-	mergeBucket(roof, mat('#9a4f3b', { roughness: 0.78 }), g);
-	mergeBucket(copper, mat('#598e7c', { metalness: 0.3, roughness: 0.46 }), g);
-	mergeBucket(dark, mat('#352824', { roughness: 0.65 }), g, false);
+	mergeBucket(redStone, nightLit(mat('#b86e5a', { roughness: 0.85 }), 'facade', 1.05), g);
+	mergeBucket(trim, nightLit(mat('#a55e4b', { roughness: 0.86 }), 'facade', 0.95), g);
+	mergeBucket(roof, nightLit(mat('#9a4f3b', { roughness: 0.78 }), 'accent', 0.3), g);
+	mergeBucket(copper, nightLit(mat('#598e7c', { metalness: 0.3, roughness: 0.46 }), 'accent', 0.8), g);
+	mergeBucket(dark, nightLit(mat('#352824', { roughness: 0.65 }), 'window', 0.85), g, false);
+
+	g.position.set(cx, y, cz);
+	g.userData.terrain = 'none';
+	return g;
+}
+
+/** Helper to extrude a local 2D footprint (with optional courtyard holes) from y0..y0+h. */
+function extrudeLocal(local: Vec2[], holesLocal: Vec2[][], y0: number, h: number) {
+	const shape = new THREE.Shape(local.map(([x, z]) => new THREE.Vector2(x, -z)));
+	for (const hole of holesLocal) {
+		if (hole.length >= 3) shape.holes.push(new THREE.Path(hole.map(([x, z]) => new THREE.Vector2(x, -z))));
+	}
+	return new THREE.ExtrudeGeometry(shape, { depth: h, bevelEnabled: false }).rotateX(-Math.PI / 2).translate(0, y0, 0);
+}
+
+/**
+ * Altes Rathaus (1557–1559): Freiburg's crimson-red Renaissance Town Hall on Rathausplatz with
+ * twin stepped gables, gilded clock balcony, ornate stone portal, and steep ridge roof with cupola.
+ */
+function createAltesRathaus(ring: Vec2[], terrain: Terrain) {
+	const g = new THREE.Group();
+	const ax = principalAxis(ring);
+	const [cx, cz] = ax.c;
+	const y = terrain.heightAt(cx, cz);
+	const local: Vec2[] = ring.map(([x, z]) => [x - cx, z - cz]);
+	const yaw = Math.atan2(-ax.major[1], ax.major[0]);
+	const align = (geo: THREE.BufferGeometry) => geo.rotateY(yaw);
+
+	const crimson: THREE.BufferGeometry[] = [];
+	const trim: THREE.BufferGeometry[] = [];
+	const roof: THREE.BufferGeometry[] = [];
+	const gold: THREE.BufferGeometry[] = [];
+	const dark: THREE.BufferGeometry[] = [];
+
+	const wallH = 12.6;
+	crimson.push(extrudeLocal(local, [], -3.0, wallH + 3.0));
+	// Steep Renaissance pitched roof along major axis + stepped gables at both ends.
+	const L = ax.halfL * 1.9, W = ax.halfW * 1.85;
+	roof.push(align(gableGeo(L, W, 8.2, 0, wallH - 0.1, 0)));
+	for (const sx of [-1, 1]) {
+		for (let step = 0; step < 5; step++) {
+			const sw = W * (1 - step * 0.17);
+			crimson.push(align(boxGeo(0.95, 1.85, sw, sx * (L / 2 + 0.1), wallH + step * 1.65, 0)));
+			trim.push(align(boxGeo(1.1, 0.25, sw + 0.3, sx * (L / 2 + 0.1), wallH + (step + 1) * 1.65, 0)));
+		}
+	}
+	// Slender ridge fleche cupola & gilded astronomical clock / Renaissance balcony on Rathausplatz side.
+	roof.push(align(prismGeo(1.1, 0.9, 2.8, 8, 0, wallH + 7.4, 0)));
+	gold.push(align(prismGeo(1.15, 0.1, 3.4, 8, 0, wallH + 10.2, 0)));
+	trim.push(align(boxGeo(6.4, 1.3, 1.4, 0, 5.2, -W / 2 - 0.45)));
+	gold.push(align(new THREE.CylinderGeometry(1.0, 1.0, 0.35, 14).rotateX(Math.PI / 2).translate(0, 9.6, -W / 2 - 0.15)));
+	// Warm illuminated Renaissance arched portal & upper casement windows.
+	for (let x = -L * 0.36; x <= L * 0.36; x += 3.6) {
+		dark.push(align(boxGeo(1.3, 2.4, 0.35, x, 3.6, -W / 2 - 0.05)));
+		dark.push(align(boxGeo(1.3, 2.4, 0.35, x, 8.0, -W / 2 - 0.05)));
+		dark.push(align(boxGeo(1.3, 2.4, 0.35, x, 8.0, W / 2 + 0.05)));
+	}
+
+	mergeBucket(crimson, nightLit(mat('#a83c30', { roughness: 0.8 }), 'facade', 1.05), g);
+	mergeBucket(trim, nightLit(mat('#d9ccb5', { roughness: 0.78 }), 'facade', 0.95), g);
+	mergeBucket(roof, nightLit(mat('#6f3a2e', { roughness: 0.82 }), 'accent', 0.25), g);
+	mergeBucket(gold, nightLit(mat('#d8b156', { metalness: 0.55, roughness: 0.35 }), 'accent', 1.15), g);
+	mergeBucket(dark, nightLit(mat('#322620', { roughness: 0.6 }), 'window', 0.9), g, false);
+
+	g.position.set(cx, y, cz);
+	g.userData.terrain = 'none';
+	return g;
+}
+
+/**
+ * Neues Rathaus (former Old University / Gerichtslaube wing on Rathausplatz): warm ochre-sandstone
+ * historic complex with central Renaissance turret, copper cupola, and dormer terracotta roofs.
+ */
+function createNeuesRathaus(ring: Vec2[], holes: Vec2[][] | undefined, terrain: Terrain) {
+	const g = new THREE.Group();
+	const ax = principalAxis(ring);
+	const [cx, cz] = ax.c;
+	const y = terrain.heightAt(cx, cz);
+	const local: Vec2[] = ring.map(([x, z]) => [x - cx, z - cz]);
+	const holesLocal = (holes ?? []).map((h) => h.map(([x, z]): Vec2 => [x - cx, z - cz]));
+	const yaw = Math.atan2(-ax.major[1], ax.major[0]);
+	const align = (geo: THREE.BufferGeometry) => geo.rotateY(yaw);
+
+	const stone: THREE.BufferGeometry[] = [];
+	const trim: THREE.BufferGeometry[] = [];
+	const roof: THREE.BufferGeometry[] = [];
+	const copper: THREE.BufferGeometry[] = [];
+	const dark: THREE.BufferGeometry[] = [];
+
+	const wallH = 12.2;
+	stone.push(extrudeLocal(local, holesLocal, -3.0, wallH + 3.0));
+	// Terracotta roof mass + pitched front ridge.
+	roof.push(extrudeLocal(local.map(([x, z]) => [x * 0.95, z * 0.95]), holesLocal, wallH - 0.1, 3.2));
+	const L = ax.halfL * 1.7, W = ax.halfW * 1.45;
+	roof.push(align(gableGeo(L * 0.88, W * 0.62, 5.2, 0, wallH + 2.4, 0)));
+	// Ornate Renaissance stair turret with verdigris copper dome.
+	trim.push(align(prismGeo(2.8, 2.6, wallH + 5.5, 8, -L * 0.12, 0, -W * 0.25)));
+	copper.push(align(prismGeo(3.0, 1.2, 3.4, 8, -L * 0.12, wallH + 5.4, -W * 0.25)));
+	copper.push(align(prismGeo(1.1, 0.12, 3.2, 8, -L * 0.12, wallH + 8.8, -W * 0.25)));
+	// Lit civic windows along front facade.
+	for (let x = -L * 0.4; x <= L * 0.4; x += 4.2) {
+		dark.push(align(boxGeo(1.4, 2.4, 0.4, x, 4.0, -W * 0.62)));
+		dark.push(align(boxGeo(1.4, 2.4, 0.4, x, 8.2, -W * 0.62)));
+	}
+
+	mergeBucket(stone, nightLit(mat('#dfd0b6', { roughness: 0.82 }), 'facade', 0.95), g);
+	mergeBucket(trim, nightLit(mat('#c6b091', { roughness: 0.82 }), 'facade', 0.9), g);
+	mergeBucket(roof, nightLit(mat('#a3543d', { roughness: 0.78 }), 'accent', 0.28), g);
+	mergeBucket(copper, nightLit(mat('#5a907d', { metalness: 0.3, roughness: 0.45 }), 'accent', 0.85), g);
+	mergeBucket(dark, nightLit(mat('#322923', { roughness: 0.6 }), 'window', 0.85), g, false);
+
+	g.position.set(cx, y, cz);
+	g.userData.terrain = 'none';
+	return g;
+}
+
+/**
+ * Theater Freiburg (Stadttheater, Heinrich Seeling, 1910): monumental Neo-Baroque sandstone civic
+ * theatre on Platz der Alten Synagoge with grand curved colonnaded portico, illuminated foyer
+ * arches, high stage fly-tower, and verdigris copper-green mansard crown.
+ */
+function createStadttheater(ring: Vec2[], terrain: Terrain) {
+	const g = new THREE.Group();
+	const ax = principalAxis(ring);
+	const [cx, cz] = ax.c;
+	const y = terrain.heightAt(cx, cz);
+	const local: Vec2[] = ring.map(([x, z]) => [x - cx, z - cz]);
+	const yaw = Math.atan2(-ax.major[1], ax.major[0]);
+	const align = (geo: THREE.BufferGeometry) => geo.rotateY(yaw);
+
+	const stone: THREE.BufferGeometry[] = [];
+	const trim: THREE.BufferGeometry[] = [];
+	const copper: THREE.BufferGeometry[] = [];
+	const roof: THREE.BufferGeometry[] = [];
+	const foyer: THREE.BufferGeometry[] = [];
+
+	const wallH = 15.8;
+	stone.push(extrudeLocal(local, [], -3.5, wallH + 3.5));
+	// Sweeping Neo-Baroque copper-green mansard roof & high theatrical fly-tower.
+	roof.push(extrudeLocal(local.map(([x, z]) => [x * 0.92, z * 0.92]), [], wallH - 0.1, 4.2));
+	const L = ax.halfL * 1.85, W = ax.halfW * 1.7;
+	// Grand stage fly-tower rising behind the auditorium.
+	stone.push(align(boxGeo(L * 0.36, 11.5, W * 0.54, -L * 0.08, wallH, 0)));
+	copper.push(align(gableGeo(L * 0.38, W * 0.56, 5.2, -L * 0.08, wallH + 11.4, 0)));
+	// Iconic curved Neo-Baroque foyer rotunda & colonnade facing east toward Platz der Alten Synagoge.
+	const fx = L * 0.36;
+	trim.push(align(prismGeo(W * 0.36, W * 0.34, wallH + 1.8, 14, fx, 0, 0)));
+	copper.push(align(prismGeo(W * 0.37, W * 0.24, 5.4, 14, fx, wallH + 1.6, 0)));
+	copper.push(align(prismGeo(W * 0.24, 2.2, 3.6, 14, fx, wallH + 6.8, 0)));
+	// Colonnade pilasters & warm glowing foyer arches around the grand front rotunda.
+	for (let i = -3; i <= 3; i++) {
+		const a = i * 0.34;
+		const px = fx + Math.cos(a) * (W * 0.35), pz = Math.sin(a) * (W * 0.35);
+		trim.push(align(prismGeo(0.55, 0.48, 12.4, 8, px, 1.0, pz)));
+		if (i < 3) {
+			const am = (i + 0.5) * 0.34;
+			foyer.push(align(boxGeo(1.2, 8.2, 2.6, fx + Math.cos(am) * (W * 0.32), 2.2, Math.sin(am) * (W * 0.32))));
+		}
+	}
+
+	mergeBucket(stone, nightLit(mat('#dcd0bc', { roughness: 0.84 }), 'facade', 0.95), g);
+	mergeBucket(trim, nightLit(mat('#cfc0a6', { roughness: 0.8 }), 'facade', 1.05), g);
+	mergeBucket(copper, nightLit(mat('#548a78', { metalness: 0.28, roughness: 0.46 }), 'accent', 0.72), g);
+	mergeBucket(roof, nightLit(mat('#4f5c5c', { roughness: 0.72 }), 'accent', 0.28), g);
+	mergeBucket(foyer, nightLit(mat('#4a3728', { roughness: 0.55 }), 'arcade', 1.05), g, false);
+
+	g.position.set(cx, y, cz);
+	g.userData.terrain = 'none';
+	return g;
+}
+
+/**
+ * Platz der Alten Synagoge Memorial Water Basin (protected memorial): honed dark-granite curb
+ * and tranquil mirror pool tracing the exact 1870 synagogue footprint with a respectful warm night glow.
+ */
+function createSynagogeMemorial(ring: Vec2[], terrain: Terrain) {
+	const g = new THREE.Group();
+	let cx = 0, cz = 0;
+	for (const [x, z] of ring) { cx += x; cz += z; }
+	cx /= ring.length; cz /= ring.length;
+	const y = terrain.heightAt(cx, cz);
+	const local: Vec2[] = ring.map(([x, z]) => [x - cx, z - cz]);
+
+	const granite: THREE.BufferGeometry[] = [];
+	const water: THREE.BufferGeometry[] = [];
+	const light: THREE.BufferGeometry[] = [];
+
+	// Subtle dark reflective water mirror sitting just proud of plaza paving.
+	water.push(extrudeLocal(local, [], 0.08, 0.24));
+	// Low honed granite perimeter curb & subtle recessed warm perimeter memorial light line.
+	for (let i = 0; i < local.length; i++) {
+		const [ax, az] = local[i], [bx, bz] = local[(i + 1) % local.length];
+		const len = Math.hypot(bx - ax, bz - az);
+		if (len < 0.2) continue;
+		const ang = Math.atan2(-(bz - az), bx - ax);
+		const mx = (ax + bx) / 2, mz = (az + bz) / 2;
+		granite.push(new THREE.BoxGeometry(len + 0.15, 0.44, 0.52).rotateY(ang).translate(mx, 0.22, mz));
+		light.push(new THREE.BoxGeometry(len, 0.08, 0.12).rotateY(ang).translate(mx, 0.45, mz));
+	}
+
+	mergeBucket(granite, nightLit(mat('#5c5a57', { roughness: 0.55, metalness: 0.1 }), 'accent', 0.45), g, false);
+	mergeBucket(water, mat('#2c4452', { roughness: 0.12, metalness: 0.45 }), g, false);
+	mergeBucket(light, nightLit(mat('#d8c8a8', { roughness: 0.4 }), 'arcade', 0.65), g, false);
 
 	g.position.set(cx, y, cz);
 	g.userData.terrain = 'none';
@@ -811,6 +1016,9 @@ export const CUSTOM_MONUMENT_IDS = new Set([
 	'way/233444291', // Hauptbahnhof
 	'way/146291591', // Colombischlössle
 	'relation/5626', // Kollegiengebäude I
+	'way/23226923', // Altes Rathaus
+	'relation/6824', // Neues Rathaus
+	'way/113767229', // Theater Freiburg (Stadttheater)
 	// Hauptbahnhof Stadtbahnbrücke platform elevator towers (modeled as glass shafts in trains.ts)
 	'way/233444332',
 	'way/233444334',
@@ -824,7 +1032,7 @@ export const CUSTOM_MONUMENT_IDS = new Set([
 	'way/429699075'  // Bismarckturm
 ]);
 
-/** Static iconic Freiburg monuments: Wiwilíbrücke, Herz-Jesu-Kirche, UB, Hauptbahnhof, Colombischlössle, KG I. */
+/** Static iconic Freiburg monuments: Wiwilíbrücke, Herz-Jesu-Kirche, UB, Hauptbahnhof, Colombischlössle, KG I, Rathäuser, Stadttheater & Synagogue Memorial. */
 export function createMonuments(u: Universe, terrain: Terrain) {
 	const group = new THREE.Group();
 	group.add(createWiwiliBridge(terrain));
@@ -839,6 +1047,14 @@ export function createMonuments(u: Universe, terrain: Terrain) {
 	if (colombi) group.add(createColombischloessle(colombi.ring, terrain));
 	const kgi = byId('relation/5626');
 	if (kgi) group.add(createKollegiengebaeudeI(kgi.ring, kgi.holes, terrain));
+	const altRathaus = byId('way/23226923');
+	if (altRathaus) group.add(createAltesRathaus(altRathaus.ring, terrain));
+	const neuRathaus = byId('relation/6824');
+	if (neuRathaus) group.add(createNeuesRathaus(neuRathaus.ring, neuRathaus.holes, terrain));
+	const theater = byId('way/113767229');
+	if (theater) group.add(createStadttheater(theater.ring, terrain));
+	const synPool = u.water.find((w) => w.id === 'relation/9385342' && w.ring);
+	if (synPool?.ring) group.add(createSynagogeMemorial(synPool.ring, terrain));
 	group.userData.terrain = 'none';
 	return group;
 }

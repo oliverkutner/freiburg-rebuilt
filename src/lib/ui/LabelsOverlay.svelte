@@ -90,11 +90,11 @@
 		<button
 			type="button"
 			bind:this={els[i]}
-			class="map-label map-label-btn absolute top-0 left-0 cursor-pointer border-0 bg-transparent px-1 py-0.5 whitespace-nowrap font-sans leading-none will-change-transform {isNight ? 'map-label-night' : ''} {p.kind === 'landmark'
-				? 'text-[11px] font-semibold tracking-tight'
+			class="map-label map-label-btn focus-ring absolute top-0 left-0 cursor-pointer rounded-md border-0 bg-transparent px-1.5 py-0.5 whitespace-nowrap font-sans will-change-transform {isNight ? 'map-label-night' : ''} {p.kind === 'landmark'
+				? 'type-label font-semibold tracking-tight'
 				: p.kind === 'hill'
-					? 'text-[10px] font-medium tracking-wider uppercase italic'
-					: 'text-[10.5px] font-medium tracking-tight'}"
+					? 'type-caption font-medium tracking-wider uppercase italic'
+					: 'type-caption font-medium tracking-tight'}"
 			style:opacity="0"
 			style:pointer-events="none"
 			aria-label="Fly to {p.name}"

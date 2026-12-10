@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { pointInPoly, principalAxis } from '#lib/engine/geo.ts';
 import type { Vec2 } from '#lib/engine/types.ts';
 import type { Universe } from '#lib/engine/universe.ts';
+import { nightLit } from './nightlight';
 import type { Terrain } from './terrain';
 
 const mat = (color: string, extra: THREE.MeshStandardMaterialParameters = {}) =>
@@ -108,9 +109,9 @@ function createTower() {
 	}
 	silver.push(new THREE.CylinderGeometry(0.05, 0.09, 3.8, 6).translate(0, 34.4, 0));
 
-	mergeBucket(silver, mat('#c4cdd4', { metalness: 0.45, roughness: 0.34 }), g);
-	mergeBucket(darkSteel, mat('#697178', { metalness: 0.4, roughness: 0.48 }), g);
-	mergeBucket(deckGeo, mat('#9da5ab', { metalness: 0.3, roughness: 0.55 }), g);
+	mergeBucket(silver, nightLit(mat('#c4cdd4', { metalness: 0.45, roughness: 0.34 }), 'accent', 0.9), g);
+	mergeBucket(darkSteel, nightLit(mat('#697178', { metalness: 0.4, roughness: 0.48 }), 'accent', 0.55), g);
+	mergeBucket(deckGeo, nightLit(mat('#9da5ab', { metalness: 0.3, roughness: 0.55 }), 'glass', 0.75), g);
 	return g;
 }
 
@@ -239,8 +240,8 @@ class Funicular {
 				placeSt(beam(new THREE.Vector3(0.4, -hFloor, 2.4), new THREE.Vector3(1.1, 0.1, 2.4), 0.24), p)
 			);
 		}
-		mergeBucket(concrete, mat('#ccc6ba', { roughness: 0.88 }), this.group);
-		mergeBucket(glass, mat('#9ab4c2', { roughness: 0.22, metalness: 0.25 }), this.group);
+		mergeBucket(concrete, nightLit(mat('#ccc6ba', { roughness: 0.88 }), 'accent', 0.5), this.group);
+		mergeBucket(glass, nightLit(mat('#9ab4c2', { roughness: 0.22, metalness: 0.25 }), 'glass', 0.9), this.group);
 
 		// Horizontally-leveled Royal Blue & silver wedge panoramic glass cabin (like Photos 1 & 2).
 		const chassisGroup = new THREE.Group();
@@ -270,8 +271,8 @@ class Funicular {
 		cabRoof.push(new THREE.BoxGeometry(1.1, 0.22, 1.5).translate(0, 4.45, 0));
 
 		mergeBucket(silverWedge, mat('#b7bdc2', { metalness: 0.3, roughness: 0.45 }), this.cabin, false);
-		mergeBucket(royalBlue, mat('#1f4b99', { roughness: 0.35 }), this.cabin);
-		mergeBucket(cabGlass, mat('#1f2f3f', { metalness: 0.25, roughness: 0.16 }), this.cabin, false);
+		mergeBucket(royalBlue, nightLit(mat('#1f4b99', { roughness: 0.35 }), 'accent', 0.6), this.cabin);
+		mergeBucket(cabGlass, nightLit(mat('#1f2f3f', { metalness: 0.25, roughness: 0.16 }), 'window', 1.0), this.cabin, false);
 		mergeBucket(cabRoof, mat('#e6eaed', { roughness: 0.5 }), this.cabin, false);
 
 		this.cabin.rotation.set(0, yaw, 0);
@@ -335,8 +336,8 @@ function createKanonenplatz(at: Vec2, terrain: Terrain) {
 	}
 	stone.push(new THREE.BoxGeometry(2.4, 2.2, 1.4).translate(0, 1.4, -R + 3.2));
 
-	mergeBucket(stone, mat('#b59f88', { roughness: 0.9 }), g);
-	mergeBucket(gravel, mat('#dfd7c8', { roughness: 0.96 }), g, false);
+	mergeBucket(stone, nightLit(mat('#b59f88', { roughness: 0.9 }), 'facade', 0.7), g);
+	mergeBucket(gravel, nightLit(mat('#dfd7c8', { roughness: 0.96 }), 'accent', 0.35), g, false);
 	mergeBucket(iron, mat('#3d4248', { metalness: 0.45, roughness: 0.45 }), g, false);
 	mergeBucket(wood, mat('#9e7450', { roughness: 0.85 }), g, false);
 
@@ -375,9 +376,9 @@ function createBismarckturm(at: Vec2, terrain: Terrain) {
 	// Summit iron/bronze fire-brazier bowl (Feuerschale).
 	bronze.push(new THREE.CylinderGeometry(1.35, 0.85, 0.75, 10).translate(0, 13.35, 0));
 
-	mergeBucket(redStone, mat('#a8634f', { roughness: 0.9 }), g);
+	mergeBucket(redStone, nightLit(mat('#a8634f', { roughness: 0.9 }), 'facade', 1.05), g);
 	mergeBucket(darkStone, mat('#6f6760', { roughness: 0.92 }), g);
-	mergeBucket(bronze, mat('#444b48', { metalness: 0.4, roughness: 0.5 }), g, false);
+	mergeBucket(bronze, nightLit(mat('#444b48', { metalness: 0.4, roughness: 0.5 }), 'arcade', 1.2), g, false);
 
 	g.position.set(at[0], y, at[1]);
 	g.userData.terrain = 'none';
@@ -436,11 +437,11 @@ function createGreiffenegg(ring: Vec2[], terrain: Terrain) {
 	roof.push(hip);
 	for (const cx of [-5.5, 5.5]) stone.push(boxGeo(1.0, 2.4, 1.0, cx, 13.0, 0));
 
-	mergeBucket(stone, mat('#b59f88', { roughness: 0.9 }), g);
-	mergeBucket(cream, mat('#e6d1a8', { roughness: 0.84 }), g);
-	mergeBucket(trim, mat('#ede4d2', { roughness: 0.82 }), g, false);
+	mergeBucket(stone, nightLit(mat('#b59f88', { roughness: 0.9 }), 'facade', 0.65), g);
+	mergeBucket(cream, nightLit(mat('#e6d1a8', { roughness: 0.84 }), 'facade', 0.9), g);
+	mergeBucket(trim, nightLit(mat('#ede4d2', { roughness: 0.82 }), 'facade', 0.9), g, false);
 	mergeBucket(roof, mat('#a85038', { roughness: 0.78 }), g);
-	mergeBucket(dark, mat('#34373c', { roughness: 0.6 }), g, false);
+	mergeBucket(dark, nightLit(mat('#34373c', { roughness: 0.6 }), 'window', 0.95), g, false);
 
 	g.position.set(ax.c[0], y, ax.c[1]);
 	g.rotation.y = yaw;
@@ -480,10 +481,10 @@ function createDattler(ring: Vec2[], terrain: Terrain) {
 	roof.push(mainRoof);
 	roof.push(boxGeo(L - 8, 0.45, 7.2, -2, 7.2, -W / 2 + 0.5));
 
-	mergeBucket(stone, mat('#b8b0a3', { roughness: 0.9 }), g);
-	mergeBucket(cream, mat('#e8e0d0', { roughness: 0.85 }), g);
-	mergeBucket(wood, mat('#a8835e', { roughness: 0.86 }), g, false);
-	mergeBucket(glass, mat('#7c9db0', { metalness: 0.3, roughness: 0.18 }), g, false);
+	mergeBucket(stone, nightLit(mat('#b8b0a3', { roughness: 0.9 }), 'facade', 0.5), g);
+	mergeBucket(cream, nightLit(mat('#e8e0d0', { roughness: 0.85 }), 'facade', 0.75), g);
+	mergeBucket(wood, nightLit(mat('#a8835e', { roughness: 0.86 }), 'accent', 0.55), g, false);
+	mergeBucket(glass, nightLit(mat('#7c9db0', { metalness: 0.3, roughness: 0.18 }), 'window', 1.0), g, false);
 	mergeBucket(roof, mat('#9e523d', { roughness: 0.8 }), g);
 
 	g.position.set(ax.c[0], y, ax.c[1]);
@@ -662,9 +663,9 @@ function createSchwabentorsteg(terrain: Terrain) {
 	ivy.push(boxGeo(0.55, 6.4, 12.2, len / 2 - 0.35, -6.5, 0));
 	ivy.push(boxGeo(1.2, 1.1, 13.0, len / 2 + 0.2, -0.3, 0));
 
-	mergeBucket(timber, mat('#7c5234', { roughness: 0.86 }), g);
-	mergeBucket(darkTimber, mat('#443326', { roughness: 0.9 }), g, false);
-	mergeBucket(deckWood, mat('#8f7f6b', { roughness: 0.9 }), g, false);
+	mergeBucket(timber, nightLit(mat('#7c5234', { roughness: 0.86 }), 'accent', 0.75), g);
+	mergeBucket(darkTimber, nightLit(mat('#443326', { roughness: 0.9 }), 'arcade', 0.5), g, false);
+	mergeBucket(deckWood, nightLit(mat('#8f7f6b', { roughness: 0.9 }), 'accent', 0.55), g, false);
 	mergeBucket(copperRoof, mat('#597d70', { metalness: 0.32, roughness: 0.44 }), g);
 	mergeBucket(meshRail, mat('#353a3f', { metalness: 0.35, roughness: 0.55 }), g, false);
 	mergeBucket(concrete, mat('#e4ddd0', { roughness: 0.86 }), g);
@@ -778,8 +779,8 @@ function createSchlossbergBridges(terrain: Terrain) {
 	}
 
 	mergeBucket(concrete, mat('#cdc6b9', { roughness: 0.9 }), g);
-	mergeBucket(deck, mat('#e1d9ca', { roughness: 0.88 }), g, false);
-	mergeBucket(parapetGlass, mat('#8ca4b3', { metalness: 0.28, roughness: 0.32 }), g, false);
+	mergeBucket(deck, nightLit(mat('#e1d9ca', { roughness: 0.88 }), 'accent', 0.45), g, false);
+	mergeBucket(parapetGlass, nightLit(mat('#8ca4b3', { metalness: 0.28, roughness: 0.32 }), 'glass', 0.5), g, false);
 	mergeBucket(steel, mat('#505860', { metalness: 0.38, roughness: 0.45 }), g, false);
 	g.userData.terrain = 'none';
 	return g;

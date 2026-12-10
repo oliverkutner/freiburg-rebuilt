@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Prop } from '#lib/engine/types.ts';
+import { sharedUniforms } from './facade';
 import { delayFor, easeInOut, localT, TRANSITION_SECONDS } from './transition';
 import { thin } from './terrain';
 
@@ -98,6 +99,39 @@ const pal = (...c: string[]) => c.map((h) => new THREE.Color(h));
 
 export const lampHeadMaterial = std('#fff4d6', { emissive: new THREE.Color('#ffd28a'), emissiveIntensity: 0 });
 
+/** Soft additive warm golden ground pool under streetlamps at Golden Hour and Night (0 cost in daylight). */
+function lampPoolMaterial() {
+	const m = new THREE.MeshBasicMaterial({
+		color: '#ffbe66',
+		transparent: true,
+		opacity: 0.42,
+		blending: THREE.AdditiveBlending,
+		depthWrite: false,
+		polygonOffset: true,
+		polygonOffsetFactor: -5,
+		polygonOffsetUnits: -10
+	});
+	m.onBeforeCompile = (s) => {
+		s.uniforms.uNight = sharedUniforms.uNight;
+		s.vertexShader = s.vertexShader
+			.replace('#include <common>', '#include <common>\nvarying vec2 vPoolUv;')
+			.replace('#include <begin_vertex>', '#include <begin_vertex>\nvPoolUv = uv * 2.0 - 1.0;');
+		s.fragmentShader = s.fragmentShader
+			.replace('#include <common>', '#include <common>\nuniform float uNight;\nvarying vec2 vPoolUv;')
+			.replace(
+				'#include <dithering_fragment>',
+				`float r2 = dot(vPoolUv, vPoolUv);
+				if (uNight < 0.04 || r2 > 1.0) discard;
+				float glow = pow(1.0 - r2, 2.2) * uNight;
+				gl_FragColor.rgb *= glow * 0.85;
+				gl_FragColor.a *= glow;
+				#include <dithering_fragment>`
+			);
+	};
+	m.customProgramCacheKey = () => 'lamp-pool-v1';
+	return m;
+}
+
 /**
  * Trees. `lite` is for the blurred context city: one 20-triangle blob, no shadow, instead of
  * four subdivided blobs (320 triangles); there are thousands of them and nobody sees the detail.
@@ -133,7 +167,12 @@ export function createPropKinds(radius: number, accent: () => string) {
 	const lamps = new PropLayer(
 		[
 			{ geometry: new THREE.CylinderGeometry(0.08, 0.1, 5.5, 4).translate(0, 2.75, 0), material: thin(std('#3c3f44'), 0.1) },
-			{ geometry: new THREE.BoxGeometry(0.5, 0.25, 0.9).translate(0, 5.6, 0.35), material: lampHeadMaterial, castShadow: false }
+			{ geometry: new THREE.BoxGeometry(0.5, 0.25, 0.9).translate(0, 5.6, 0.35), material: lampHeadMaterial, castShadow: false },
+			{
+				geometry: new THREE.PlaneGeometry(9.0, 9.0).rotateX(-Math.PI / 2).translate(0, 0.18, 0.35),
+				material: lampPoolMaterial(),
+				castShadow: false
+			}
 		],
 		4000, radius
 	);

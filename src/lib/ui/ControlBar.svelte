@@ -1,4 +1,7 @@
 <script lang="ts">
+	import BookOpen from '@lucide/svelte/icons/book-open';
+	import Camera from '@lucide/svelte/icons/camera';
+	import CircleDot from '@lucide/svelte/icons/circle-dot';
 	import Cloud from '@lucide/svelte/icons/cloud';
 	import Columns2 from '@lucide/svelte/icons/columns-2';
 	import Dices from '@lucide/svelte/icons/dices';
@@ -11,7 +14,9 @@
 	import Orbit from '@lucide/svelte/icons/orbit';
 	import Plane from '@lucide/svelte/icons/plane';
 	import Play from '@lucide/svelte/icons/play';
+	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 	import Scan from '@lucide/svelte/icons/scan';
+	import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
 	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import Square from '@lucide/svelte/icons/square';
 	import Sun from '@lucide/svelte/icons/sun';
@@ -34,34 +39,52 @@
 
 	let toursOpen = $state(false);
 	const activePath = $derived(app.paths.find((p) => p.id === app.playing) ?? null);
+	const fmtRec = (s: number) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 </script>
 
-<nav class="panel flex items-center gap-1.5 px-2 py-1.5" aria-label="Scene controls">
+<nav class="panel flex max-w-[calc(100vw-1.5rem)] items-center gap-1.5 overflow-x-auto p-1.5" aria-label="Scene controls">
 	{#if activePath}
 		<Button
-			class="h-7 gap-1.5 px-2.5 text-xs"
+			class="type-label h-8 shrink-0 gap-1.5 px-2.5 font-medium"
 			data-active=""
 			aria-label="Stop {activePath.label} tour"
 			onclick={() => (app.playing = null)}
 		>
-			<Square class="size-3 fill-current" aria-hidden="true" />
+			<Square class="size-3.5 fill-current" aria-hidden="true" />
 			<span>{activePath.label.split(' · ')[0]}</span>
 		</Button>
 	{:else}
 		<Popover bind:open={toursOpen}>
-			<PopoverTrigger class="h-7 gap-1.5 px-2.5 text-xs" aria-label="Camera tours">
+			<PopoverTrigger class="type-label h-8 shrink-0 gap-1.5 px-2.5 font-medium" aria-label="Camera and story tours">
 				<Play class="size-3.5" aria-hidden="true" />
 				<span>Tours</span>
 			</PopoverTrigger>
-			<PopoverContent side="top" align="start" sideOffset={10} class="w-60 p-2.5">
-				<PopoverTitle class="px-1.5 pb-1 text-xs font-semibold">Camera tours</PopoverTitle>
+			<PopoverContent side="top" align="start" sideOffset={10} class="w-68 p-2.5">
+				<PopoverTitle class="type-label px-2 pb-1.5 font-semibold">Guided story</PopoverTitle>
+				<button
+					type="button"
+					class="focus-ring type-label mb-2 flex h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-(--ui-border) bg-(--ui-muted) px-2.5 text-left font-medium transition-colors hover:border-(--ui-primary)"
+					onclick={() => {
+						app.startStory(0);
+						toursOpen = false;
+					}}
+				>
+					<span class="flex items-center gap-2">
+						<BookOpen class="size-3.5 text-(--ui-primary)" aria-hidden="true" />
+						6-system narrated tour
+					</span>
+					<span class="type-caption text-(--ui-muted-foreground)">6 stops</span>
+				</button>
+
+				<div class="type-caption px-2 pb-1 font-semibold uppercase tracking-wider text-(--ui-muted-foreground)">Camera flights</div>
 				<div class="flex flex-col gap-0.5">
 					{#each app.paths as p, i (p.id)}
 						{@const Icon = pathIcons[p.id] ?? Scan}
 						<button
 							type="button"
-							class="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs transition-colors hover:bg-(--ui-muted)"
+							class="focus-ring type-label flex h-8 w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2 text-left transition-colors hover:bg-(--ui-muted)"
 							onclick={() => {
+								app.stopStory();
 								app.playing = p.id;
 								toursOpen = false;
 							}}
@@ -70,9 +93,9 @@
 								<Icon class="size-3.5 text-(--ui-muted-foreground)" aria-hidden="true" />
 								{p.label.split(' · ')[0]}
 							</span>
-							<span class="flex items-center gap-1.5 text-[11px] text-(--ui-muted-foreground) tabular-nums">
+							<span class="type-caption flex items-center gap-1.5 text-(--ui-muted-foreground) tabular-nums">
 								{p.duration}s
-								<kbd class="rounded border border-(--ui-border) px-1 font-mono text-[10px]">{i + 1}</kbd>
+								<kbd class="rounded border border-(--ui-border) px-1 font-mono">{i + 1}</kbd>
 							</span>
 						</button>
 					{/each}
@@ -81,13 +104,17 @@
 		</Popover>
 	{/if}
 
-	<span class="mx-0.5 h-4 w-px bg-(--ui-border)" aria-hidden="true"></span>
+	<span class="mx-0.5 h-5 w-px shrink-0 bg-(--ui-border)" aria-hidden="true"></span>
 
 	<SegmentedControl
 		value={app.lighting}
-		onValueChange={(v) => v && (app.lighting = v as LightingId)}
+		onValueChange={(v) => {
+			if (!v) return;
+			app.timeSweep = false;
+			app.lighting = v as LightingId;
+		}}
 		aria-label="Lighting"
-		class="h-7"
+		class="h-8 shrink-0"
 	>
 		<SegmentedControlIndicator />
 		{#each Object.values(LIGHTING) as l (l.id)}
@@ -95,24 +122,24 @@
 			<Tooltip delay={250}>
 				<TooltipTrigger>
 					{#snippet render({ props })}
-						<SegmentedControlItem {...props} value={l.id} class="h-6 px-2 text-xs" aria-label="{l.label} lighting">
-							<Icon class="size-3.5" aria-hidden="true" />
+						<SegmentedControlItem {...props} value={l.id} class="h-7 px-2.5" aria-label="{l.label} lighting">
+							<Icon class="size-4" aria-hidden="true" />
 						</SegmentedControlItem>
 					{/snippet}
 				</TooltipTrigger>
-				<TooltipContent side="top" class="text-xs">{l.label}</TooltipContent>
+				<TooltipContent side="top" class="type-label">{l.label}</TooltipContent>
 			</Tooltip>
 		{/each}
 	</SegmentedControl>
 
-	<span class="mx-0.5 h-4 w-px bg-(--ui-border)" aria-hidden="true"></span>
+	<span class="mx-0.5 h-5 w-px shrink-0 bg-(--ui-border)" aria-hidden="true"></span>
 
 	<Tooltip delay={250}>
 		<TooltipTrigger>
 			{#snippet render({ props })}
 				<Button
 					{...props}
-					class="h-7 gap-1.5 px-2.5 text-xs"
+					class="type-label h-8 shrink-0 gap-1.5 px-2.5 font-medium"
 					data-active={app.compare || undefined}
 					aria-pressed={app.compare}
 					aria-keyshortcuts="c"
@@ -126,7 +153,7 @@
 				</Button>
 			{/snippet}
 		</TooltipTrigger>
-		<TooltipContent side="top" class="text-xs">Split comparison <kbd class="ml-1 font-mono text-(--ui-muted-foreground)">C</kbd></TooltipContent>
+		<TooltipContent side="top" class="type-label">Split comparison <kbd class="ml-1 font-mono text-(--ui-muted-foreground)">C</kbd></TooltipContent>
 	</Tooltip>
 
 	<Tooltip delay={250}>
@@ -134,45 +161,92 @@
 			{#snippet render({ props })}
 				<Button
 					{...props}
-					class="h-7 gap-1.5 px-2.5 text-xs"
+					class="type-label h-8 shrink-0 gap-1.5 px-2.5 font-medium"
+					data-active={app.sandboxOpen || undefined}
+					aria-pressed={app.sandboxOpen}
+					onclick={() => {
+						app.sandboxOpen = !app.sandboxOpen;
+						app.hasInteracted = true;
+					}}
+				>
+					<SlidersHorizontal class="size-3.5" aria-hidden="true" />
+					<span class="hidden sm:inline">Sandbox</span>
+				</Button>
+			{/snippet}
+		</TooltipTrigger>
+		<TooltipContent side="top" class="type-label">Live rule sandbox</TooltipContent>
+	</Tooltip>
+
+	<Tooltip delay={250}>
+		<TooltipTrigger>
+			{#snippet render({ props })}
+				<Button
+					{...props}
+					class="type-label h-8 shrink-0 gap-1.5 px-2.5 font-medium"
 					data-active={app.labels || undefined}
 					aria-pressed={app.labels}
 					aria-keyshortcuts="l"
 					onclick={() => (app.labels = !app.labels)}
 				>
 					<Tag class="size-3.5" aria-hidden="true" />
-					<span class="hidden sm:inline">Labels</span>
+					<span class="hidden md:inline">Labels</span>
 				</Button>
 			{/snippet}
 		</TooltipTrigger>
-		<TooltipContent side="top" class="text-xs">Toggle place labels <kbd class="ml-1 font-mono text-(--ui-muted-foreground)">L</kbd></TooltipContent>
+		<TooltipContent side="top" class="type-label">Toggle place labels <kbd class="ml-1 font-mono text-(--ui-muted-foreground)">L</kbd></TooltipContent>
 	</Tooltip>
 
-	<span class="mx-0.5 h-4 w-px bg-(--ui-border)" aria-hidden="true"></span>
+	<span class="mx-0.5 h-5 w-px shrink-0 bg-(--ui-border)" aria-hidden="true"></span>
+
+	{#if app.recording}
+		<Button
+			class="type-label h-8 shrink-0 gap-1.5 px-2.5 font-mono font-semibold text-(--ui-danger)"
+			aria-label="Stop recording video"
+			onclick={() => app.toggleRecording()}
+		>
+			<CircleDot class="size-3.5 animate-pulse" aria-hidden="true" />
+			<span>{fmtRec(app.recordingSeconds)}</span>
+		</Button>
+	{/if}
 
 	<Popover>
-		<PopoverTrigger class="h-7 gap-1.5 px-2.5 text-xs" aria-label="Studio and filming settings">
+		<PopoverTrigger class="type-label h-8 shrink-0 gap-1.5 px-2.5 font-medium" aria-label="Studio and filming settings">
 			<Film class="size-3.5" aria-hidden="true" />
 			<span class="hidden sm:inline">Studio</span>
 		</PopoverTrigger>
-		<PopoverContent side="top" align="end" sideOffset={10} class="flex w-72 flex-col gap-3 p-3.5">
+		<PopoverContent side="top" align="end" sideOffset={10} class="flex w-80 flex-col gap-3 p-3.5">
 			<div class="flex items-center justify-between">
-				<PopoverTitle class="text-xs font-semibold">Studio & filming</PopoverTitle>
-				<span class="font-mono text-[11px] text-(--ui-muted-foreground) tabular-nums">{app.fps} fps</span>
+				<PopoverTitle class="type-body font-semibold">Studio & filming</PopoverTitle>
+				<span class="type-caption font-mono text-(--ui-muted-foreground) tabular-nums">{app.fps} fps</span>
+			</div>
+
+			<div class="grid grid-cols-2 gap-1.5">
+				<Button class="type-label h-8 gap-1.5 px-2.5" onclick={() => app.downloadSnapshot()}>
+					<Camera class="size-3.5" aria-hidden="true" />
+					<span>PNG photo</span>
+				</Button>
+				<Button
+					class="type-label h-8 gap-1.5 px-2.5"
+					data-active={app.recording || undefined}
+					onclick={() => app.toggleRecording()}
+				>
+					<CircleDot class="size-3.5 {app.recording ? 'animate-pulse text-(--ui-danger)' : ''}" aria-hidden="true" />
+					<span>{app.recording ? `Stop ${fmtRec(app.recordingSeconds)}` : 'Record WebM'}</span>
+				</Button>
 			</div>
 
 			<div class="flex flex-col gap-1.5">
-				<span class="text-[11px] font-medium text-(--ui-muted-foreground)">Aspect frame</span>
+				<span class="type-label font-medium text-(--ui-muted-foreground)">Aspect frame</span>
 				<SegmentedControl value={app.aspect} onValueChange={(v) => v && (app.aspect = v as Aspect)} aria-label="Frame aspect">
 					<SegmentedControlIndicator />
 					{#each aspects as a (a)}
-						<SegmentedControlItem value={a} class="flex-1 text-xs tabular-nums">{a === 'free' ? 'Free' : a}</SegmentedControlItem>
+						<SegmentedControlItem value={a} class="type-label flex-1 tabular-nums">{a === 'free' ? 'Free' : a}</SegmentedControlItem>
 					{/each}
 				</SegmentedControl>
 			</div>
 
 			<div class="flex flex-col gap-1.5">
-				<div class="flex items-center justify-between text-[11px]">
+				<div class="type-label flex items-center justify-between">
 					<span class="font-medium text-(--ui-muted-foreground)">Atmospheric fog</span>
 					<span class="font-mono text-(--ui-muted-foreground) tabular-nums">{Math.round(app.fog * 100)}%</span>
 				</div>
@@ -186,7 +260,15 @@
 				</Slider>
 			</div>
 
-			<div class="flex flex-col gap-2 border-t border-(--ui-border) pt-2.5 text-xs">
+			<div class="type-label flex flex-col gap-2.5 border-t border-(--ui-border) pt-2.5">
+				<label class="flex cursor-pointer items-center justify-between">
+					<span class="flex items-center gap-1.5"><Sunrise class="size-3.5 text-(--ui-muted-foreground)" aria-hidden="true" />Time-of-day sweep</span>
+					<Switch bind:checked={app.timeSweep}><SwitchThumb /></Switch>
+				</label>
+				<label class="flex cursor-pointer items-center justify-between">
+					<span class="flex items-center gap-1.5"><RefreshCw class="size-3.5 text-(--ui-muted-foreground)" aria-hidden="true" />Auto-cycle systems (6s)</span>
+					<Switch checked={app.autoCycle} onCheckedChange={(v) => app.setAutoCycle(v)}><SwitchThumb /></Switch>
+				</label>
 				<label class="flex cursor-pointer items-center justify-between">
 					<span class="flex items-center gap-1.5"><Sparkles class="size-3.5 text-(--ui-muted-foreground)" aria-hidden="true" />High quality (AO + SMAA)</span>
 					<Switch bind:checked={app.hq}><SwitchThumb /></Switch>
@@ -198,41 +280,41 @@
 			</div>
 
 			<div class="flex items-center justify-between gap-2 border-t border-(--ui-border) pt-2.5">
-				<Button class="h-7 gap-1.5 px-2.5 text-xs" onclick={() => app.seed++} aria-label="New random seed, current seed {app.seed}">
+				<Button class="type-label h-8 gap-1.5 px-2.5" onclick={() => app.seed++} aria-label="New random seed, current seed {app.seed}">
 					<Dices class="size-3.5" aria-hidden="true" />
 					<span>Seed <span class="font-mono tabular-nums">#{app.seed}</span></span>
 				</Button>
-				<Button class="h-7 gap-1.5 px-2.5 text-xs" onclick={() => (app.uiHidden = true)}>
+				<Button class="type-label h-8 gap-1.5 px-2.5" onclick={() => (app.uiHidden = true)}>
 					<EyeOff class="size-3.5" aria-hidden="true" />
-					<span>Hide UI <kbd class="ml-0.5 font-mono text-[10px] text-(--ui-muted-foreground)">H</kbd></span>
+					<span>Hide UI <kbd class="type-caption ml-0.5 font-mono text-(--ui-muted-foreground)">H</kbd></span>
 				</Button>
 			</div>
 		</PopoverContent>
 	</Popover>
 
 	<Popover>
-		<PopoverTrigger class="flex size-7 items-center justify-center px-0 text-xs" aria-label="Controls and shortcuts">
-			<Info class="size-3.5" aria-hidden="true" />
+		<PopoverTrigger class="flex size-8 shrink-0 items-center justify-center px-0" aria-label="Controls and shortcuts">
+			<Info class="size-4" aria-hidden="true" />
 		</PopoverTrigger>
-		<PopoverContent side="top" align="end" sideOffset={10} class="flex w-72 flex-col gap-2.5 p-3.5">
-			<PopoverTitle class="text-xs font-semibold">Navigation & shortcuts</PopoverTitle>
-			<PopoverDescription class="text-[11px] leading-relaxed text-(--ui-muted-foreground)">
-				Drag to pan · right-drag or ⌥-drag to rotate · scroll or pinch to zoom · click any map label to fly there.
+		<PopoverContent side="top" align="end" sideOffset={10} class="flex w-76 flex-col gap-2.5 p-3.5">
+			<PopoverTitle class="type-body font-semibold">Navigation & shortcuts</PopoverTitle>
+			<PopoverDescription class="type-label text-(--ui-muted-foreground)">
+				Click any building to inspect it · drag to pan · right-drag or ⌥-drag to rotate · scroll or pinch to zoom.
 			</PopoverDescription>
-			<dl class="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1.5 border-t border-(--ui-border) pt-2 text-[11px]">
-				<dt><kbd class="rounded border border-(--ui-border) px-1.5 py-0.5 font-mono text-[10px]">← →</kbd></dt>
+			<dl class="type-label grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1.5 border-t border-(--ui-border) pt-2">
+				<dt><kbd class="type-caption rounded border border-(--ui-border) px-1.5 py-0.5 font-mono">← →</kbd></dt>
 				<dd>Switch political system</dd>
-				<dt><kbd class="rounded border border-(--ui-border) px-1.5 py-0.5 font-mono text-[10px]">C</kbd></dt>
+				<dt><kbd class="type-caption rounded border border-(--ui-border) px-1.5 py-0.5 font-mono">C</kbd></dt>
 				<dd>Toggle split comparison</dd>
-				<dt><kbd class="rounded border border-(--ui-border) px-1.5 py-0.5 font-mono text-[10px]">Q / E</kbd></dt>
+				<dt><kbd class="type-caption rounded border border-(--ui-border) px-1.5 py-0.5 font-mono">Q / E</kbd></dt>
 				<dd>Rotate camera 45°</dd>
-				<dt><kbd class="rounded border border-(--ui-border) px-1.5 py-0.5 font-mono text-[10px]">+ / −</kbd></dt>
+				<dt><kbd class="type-caption rounded border border-(--ui-border) px-1.5 py-0.5 font-mono">+ / −</kbd></dt>
 				<dd>Zoom in or out</dd>
-				<dt><kbd class="rounded border border-(--ui-border) px-1.5 py-0.5 font-mono text-[10px]">0</kbd></dt>
+				<dt><kbd class="type-caption rounded border border-(--ui-border) px-1.5 py-0.5 font-mono">0</kbd></dt>
 				<dd>Reset overview</dd>
-				<dt><kbd class="rounded border border-(--ui-border) px-1.5 py-0.5 font-mono text-[10px]">1–5</kbd></dt>
+				<dt><kbd class="type-caption rounded border border-(--ui-border) px-1.5 py-0.5 font-mono">1–5</kbd></dt>
 				<dd>Start camera tour (Esc stops)</dd>
-				<dt><kbd class="rounded border border-(--ui-border) px-1.5 py-0.5 font-mono text-[10px]">H</kbd></dt>
+				<dt><kbd class="type-caption rounded border border-(--ui-border) px-1.5 py-0.5 font-mono">H</kbd></dt>
 				<dd>Hide UI (Shift+H hides caption)</dd>
 			</dl>
 		</PopoverContent>

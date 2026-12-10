@@ -33,6 +33,8 @@ export class IsoCameraRig {
 	/** Dev aid: hold the current path time. */
 	frozen = false;
 	onPathEnd?: () => void;
+	/** Called when the user clicks/taps the canvas without dragging (used for click-to-inspect). */
+	onTap?: (clientX: number, clientY: number) => void;
 	/** Terrain height; the free camera's target rides on the ground. */
 	ground: (x: number, z: number) => number = () => 0;
 	/** Where the target may go: the explored island plus a margin. */
@@ -156,6 +158,7 @@ export class IsoCameraRig {
 	attach(el: HTMLElement) {
 		const pts = new Map<number, { x: number; y: number }>();
 		let mode: 'pan' | 'rot' | null = null;
+		let tapStart: { id: number; x: number; y: number; moved: boolean } | null = null;
 		const local = (x: number, y: number) => {
 			const r = el.getBoundingClientRect();
 			return [x - r.left - r.width / 2, y - r.top - r.height / 2] as const;
@@ -168,6 +171,11 @@ export class IsoCameraRig {
 			this.interrupt();
 			pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
 			mode = e.button === 2 || e.button === 1 || e.shiftKey || e.altKey || e.ctrlKey ? 'rot' : 'pan';
+			if (pts.size === 1 && mode === 'pan' && e.button === 0) {
+				tapStart = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
+			} else {
+				tapStart = null;
+			}
 			try {
 				el.setPointerCapture(e.pointerId);
 			} catch {
@@ -179,6 +187,7 @@ export class IsoCameraRig {
 			const prev = pts.get(e.pointerId);
 			if (!prev) return;
 			if (pts.size === 2) {
+				tapStart = null;
 				const before = pair();
 				prev.x = e.clientX; prev.y = e.clientY;
 				const after = pair();
@@ -188,12 +197,19 @@ export class IsoCameraRig {
 				this.rotateBy(THREE.MathUtils.radToDeg(after.ang - before.ang));
 				return;
 			}
+			if (tapStart && tapStart.id === e.pointerId && Math.hypot(e.clientX - tapStart.x, e.clientY - tapStart.y) > 5) {
+				tapStart.moved = true;
+			}
 			const dx = e.clientX - prev.x, dy = e.clientY - prev.y;
 			prev.x = e.clientX; prev.y = e.clientY;
 			if (mode === 'rot') this.rotateBy(-dx * 0.3, dy * 0.15);
 			else this.panBy(dx, dy, el.clientHeight);
 		};
 		const up = (e: PointerEvent) => {
+			if (tapStart && tapStart.id === e.pointerId && !tapStart.moved && pts.size === 1) {
+				this.onTap?.(e.clientX, e.clientY);
+			}
+			tapStart = null;
 			pts.delete(e.pointerId);
 			if (!pts.size) mode = null;
 		};

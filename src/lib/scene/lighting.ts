@@ -1,3 +1,5 @@
+import * as THREE from 'three';
+
 // Sun azimuth: 0 = from the south (+z), positive toward east (+x).
 export type LightingId = 'day' | 'golden' | 'overcast' | 'night';
 
@@ -5,37 +7,118 @@ export interface LightingPreset {
 	id: LightingId;
 	label: string;
 	background: [string, string];
-	sun: { color: string; intensity: number; azimuth: number; elevation: number };
+	sun: { color: string; intensity: number; azimuth: number; elevation: number; shadow: number };
 	hemi: { sky: string; ground: string; intensity: number };
+	outline: { color: string; strength: number };
+	aoColor: string;
 	fog: string;
 	exposure: number;
 	night: number;
 	bloom: number;
+	bloomThreshold: number;
 }
 
 export const LIGHTING: Record<LightingId, LightingPreset> = {
 	day: {
-		id: 'day', label: 'Day', background: ['#efebe1', '#e6e1d5'],
-		sun: { color: '#fff4e2', intensity: 2.3, azimuth: -35, elevation: 50 },
+		id: 'day',
+		label: 'Day',
+		background: ['#efebe1', '#e6e1d5'],
+		sun: { color: '#fff4e2', intensity: 2.3, azimuth: -35, elevation: 50, shadow: 0.62 },
 		hemi: { sky: '#fbf7ee', ground: '#cdbfa6', intensity: 1.6 },
-		fog: '#ece8dd', exposure: 1.0, night: 0, bloom: 0.15
+		outline: { color: '#4f4038', strength: 0.52 },
+		aoColor: '#5a4636',
+		fog: '#ece8dd',
+		exposure: 1.0,
+		night: 0,
+		bloom: 0.14,
+		bloomThreshold: 0.95
 	},
 	golden: {
-		id: 'golden', label: 'Golden hour', background: ['#f4e1c8', '#e8cdb9'],
-		sun: { color: '#ffb36b', intensity: 3.4, azimuth: -75, elevation: 13 },
-		hemi: { sky: '#f3c9a7', ground: '#6d5a58', intensity: 0.85 },
-		fog: '#e9c3a6', exposure: 1.05, night: 0.15, bloom: 0.35
+		id: 'golden',
+		label: 'Golden hour',
+		background: ['#f2dec6', '#e6c8aa'],
+		sun: { color: '#ffb86c', intensity: 2.75, azimuth: -72, elevation: 21, shadow: 0.72 },
+		hemi: { sky: '#9bb6d9', ground: '#735756', intensity: 1.08 },
+		outline: { color: '#472e26', strength: 0.48 },
+		aoColor: '#4a2d24',
+		fog: '#ebd2b7',
+		exposure: 1.02,
+		night: 0.24,
+		bloom: 0.34,
+		bloomThreshold: 0.92
 	},
 	overcast: {
-		id: 'overcast', label: 'Overcast', background: ['#e3e2dd', '#d3d3cf'],
-		sun: { color: '#eef1f4', intensity: 0.9, azimuth: -15, elevation: 62 },
-		hemi: { sky: '#d5dade', ground: '#8f8c86', intensity: 1.9 },
-		fog: '#dcdcd7', exposure: 0.95, night: 0.05, bloom: 0.05
+		id: 'overcast',
+		label: 'Overcast',
+		background: ['#e8ecef', '#dbe0e5'],
+		sun: { color: '#f4f7fb', intensity: 0.85, azimuth: -18, elevation: 58, shadow: 0.24 },
+		hemi: { sky: '#edf2f7', ground: '#b6b2aa', intensity: 2.15 },
+		outline: { color: '#464d56', strength: 0.44 },
+		aoColor: '#3d444e',
+		fog: '#e1e5e9',
+		exposure: 1.04,
+		night: 0.04,
+		bloom: 0.05,
+		bloomThreshold: 0.98
 	},
 	night: {
-		id: 'night', label: 'Night', background: ['#1b2436', '#0b0f19'],
-		sun: { color: '#8fa6d9', intensity: 0.35, azimuth: 25, elevation: 42 },
-		hemi: { sky: '#33415e', ground: '#151821', intensity: 0.45 },
-		fog: '#141b2a', exposure: 1.15, night: 1, bloom: 0.9
+		id: 'night',
+		label: 'Night',
+		background: ['#18233a', '#0a101d'],
+		sun: { color: '#9ab9f5', intensity: 0.44, azimuth: 35, elevation: 38, shadow: 0.46 },
+		hemi: { sky: '#344973', ground: '#151b29', intensity: 0.52 },
+		outline: { color: '#050912', strength: 0.7 },
+		aoColor: '#050811',
+		fog: '#101829',
+		exposure: 1.08,
+		night: 1,
+		bloom: 0.72,
+		bloomThreshold: 0.86
 	}
 };
+
+const cA = new THREE.Color();
+const cB = new THREE.Color();
+const lerpHex = (a: string, b: string, t: number) => `#${cA.set(a).lerp(cB.set(b), t).getHexString()}`;
+const lerpN = (a: number, b: number, t: number) => a + (b - a) * t;
+
+/** Smoothly interpolate between two lighting presets for cinematic time-of-day sweeps. */
+export function blendLighting(a: LightingPreset, b: LightingPreset, t: number): LightingPreset {
+	const u = Math.max(0, Math.min(1, t));
+	const s = u * u * (3 - 2 * u);
+	return {
+		id: s < 0.5 ? a.id : b.id,
+		label: s < 0.5 ? a.label : b.label,
+		background: [lerpHex(a.background[0], b.background[0], s), lerpHex(a.background[1], b.background[1], s)],
+		sun: {
+			color: lerpHex(a.sun.color, b.sun.color, s),
+			intensity: lerpN(a.sun.intensity, b.sun.intensity, s),
+			azimuth: lerpN(a.sun.azimuth, b.sun.azimuth, s),
+			elevation: lerpN(a.sun.elevation, b.sun.elevation, s),
+			shadow: lerpN(a.sun.shadow, b.sun.shadow, s)
+		},
+		hemi: {
+			sky: lerpHex(a.hemi.sky, b.hemi.sky, s),
+			ground: lerpHex(a.hemi.ground, b.hemi.ground, s),
+			intensity: lerpN(a.hemi.intensity, b.hemi.intensity, s)
+		},
+		outline: {
+			color: lerpHex(a.outline.color, b.outline.color, s),
+			strength: lerpN(a.outline.strength, b.outline.strength, s)
+		},
+		aoColor: lerpHex(a.aoColor, b.aoColor, s),
+		fog: lerpHex(a.fog, b.fog, s),
+		exposure: lerpN(a.exposure, b.exposure, s),
+		night: lerpN(a.night, b.night, s),
+		bloom: lerpN(a.bloom, b.bloom, s),
+		bloomThreshold: lerpN(a.bloomThreshold, b.bloomThreshold, s)
+	};
+}
+
+/** Continuous Day → Golden Hour → Night → Day lighting cycle for phase ∈ [0, 1). */
+export function sweepLighting(phase: number): LightingPreset {
+	const p = ((phase % 1) + 1) % 1;
+	if (p < 0.34) return blendLighting(LIGHTING.day, LIGHTING.golden, p / 0.34);
+	if (p < 0.68) return blendLighting(LIGHTING.golden, LIGHTING.night, (p - 0.34) / 0.34);
+	return blendLighting(LIGHTING.night, LIGHTING.day, (p - 0.68) / 0.32);
+}

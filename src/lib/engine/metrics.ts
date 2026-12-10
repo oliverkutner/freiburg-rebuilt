@@ -100,9 +100,9 @@ export function computeMetrics(u: Universe, st: CityState) {
 			formula: `(parks + green lots + green streets + ½ × green roofs) ÷ total explored area. Hillside forest on the Schlossberg is never paved.`
 		},
 		carSpace: {
-			label: 'Street & land balance',
+			label: 'Street space',
 			value: Math.round(carShare * 100),
-			display: `${Math.round(carShare * 100)} % cars · ${Math.round((1 - carShare) * 100)} % people`,
+			display: `${Math.round(carShare * 100)}% cars · ${Math.round((1 - carShare) * 100)}% people`,
 			formula: `Car area = car roads (width × length) + parking lots + 12.5 m² per parked car. People area = pedestrian streets, plazas, green streets and parks.`
 		},
 		walkToPark: {
@@ -112,9 +112,9 @@ export function computeMetrics(u: Universe, st: CityState) {
 			formula: `Average over a 40 m grid: straight-line distance to the nearest park ≥ 1,000 m² × ${DETOUR} detour ÷ ${WALK_M_PER_MIN} m/min inside the explored island.`
 		},
 		historicKept: {
-			label: 'Historic fabric kept',
+			label: 'Historic fabric',
 			value: historicKept,
-			display: `${Math.round((historicKept / Math.max(1, historicTotal)) * 100)} % · ${landmarksKept}/6 gates & halls`,
+			display: `${Math.round((historicKept / Math.max(1, historicTotal)) * 100)}% · ${landmarksKept}/6 sites`,
 			formula: `${historicKept} of ${historicTotal} medieval-ring or OSM-listed buildings stand unchanged; ${landmarksKept}/6 tracked Altstadt landmarks survive${landmarkChanges ? ` (${landmarkChanges})` : ''}.`
 		}
 	} satisfies Record<string, Metric>;

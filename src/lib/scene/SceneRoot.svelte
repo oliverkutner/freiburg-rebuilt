@@ -12,7 +12,15 @@
 	app.paths = cameraPaths(app.universe, (x, z) => world.terrain.heightAt(x, z));
 	app.rig = world.rig;
 	app.home = structuredClone(world.rig.goal);
+	app.captureSnapshot = () => world.capturePng(app.aspect);
+	app.getCanvas = () => world.getCanvas();
+	world.rig.onTap = (cx, cy) => {
+		if (app.uiHidden) return;
+		app.selectedSite = world.pickAt(cx, cy, renderer.domElement, app.today.state, app.current.state);
+	};
 	world.setSystem(app.current.state, true);
+	app.worldReady = true;
+
 	if (import.meta.env.DEV)
 		Object.assign(window, {
 			__world: world,
@@ -26,7 +34,11 @@
 			}
 		});
 
-	$effect(() => () => world.dispose());
+	$effect(() => () => {
+		app.captureSnapshot = null;
+		app.getCanvas = null;
+		world.dispose();
+	});
 	$effect(() => world.rig.attach(renderer.domElement));
 	$effect(() => world.setSize($size.width, $size.height));
 
@@ -34,6 +46,7 @@
 	$effect(() => world.setCompareState(app.compareState.state));
 	$effect(() => world.setCompare(app.compare ? app.split : null));
 	$effect(() => world.setLighting(app.lighting));
+	$effect(() => world.setTimeSweep(app.timeSweep));
 	$effect(() => world.setFog(app.fog));
 	$effect(() => world.setQuality(app.hq));
 	$effect(() => {

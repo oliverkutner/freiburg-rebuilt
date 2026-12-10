@@ -39,50 +39,50 @@
 	}
 </script>
 
-<section class="panel flex w-60 flex-col gap-2 p-3">
+<section class="panel flex w-64 flex-col gap-2 p-3">
 	<div class="flex items-center justify-between gap-2">
-		<h2 class="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-(--ui-muted-foreground) uppercase">
+		<h2 class="type-caption flex items-center gap-1.5 font-semibold tracking-wider text-(--ui-muted-foreground) uppercase">
 			<Sparkles class="size-3.5" aria-hidden="true" />Custom rules (AI)
 		</h2>
-		<Button class="h-6 px-2 text-[11px]" onclick={() => (open = !open)}>{open ? 'Close' : 'Add'}</Button>
+		<Button class="type-label h-7 px-2.5" onclick={() => (open = !open)}>{open ? 'Close' : 'Add'}</Button>
 	</div>
 
 	{#if open}
 		<div class="flex gap-1">
-			<Button class="flex-1 text-xs" data-active={mode === 'prompt' || undefined} onclick={() => ((mode = 'prompt'), (error = null))}>
+			<Button class="type-label h-8 flex-1" data-active={mode === 'prompt' || undefined} onclick={() => ((mode = 'prompt'), (error = null))}>
 				Prompt
 			</Button>
-			<Button class="flex-1 text-xs" data-active={mode === 'json' || undefined} onclick={() => ((mode = 'json'), (error = null))}>
+			<Button class="type-label h-8 flex-1" data-active={mode === 'json' || undefined} onclick={() => ((mode = 'json'), (error = null))}>
 				JSON
 			</Button>
 		</div>
 
 		{#if mode === 'prompt'}
 			<textarea
-				class="min-h-16 w-full rounded-md border border-(--ui-input) bg-(--ui-background) p-2 text-xs text-(--ui-foreground)"
+				class="focus-ring type-label min-h-16 w-full rounded-lg border border-(--ui-input) bg-(--ui-background) p-2 text-(--ui-foreground)"
 				placeholder="e.g. Swiss cantonal federation with strict height limits and tram priority"
 				value={prompt}
 				oninput={(e) => (prompt = e.currentTarget.value)}
 				aria-label="Describe a political or urban planning system"
 			></textarea>
-			<Button class="w-full text-xs" disabled={busy || !prompt.trim()} onclick={submitPrompt}>
+			<Button class="type-label h-8 w-full" disabled={busy || !prompt.trim()} onclick={submitPrompt}>
 				{busy ? 'Proposing…' : 'Propose validated rules'}
 			</Button>
 		{:else}
 			<textarea
-				class="min-h-24 w-full rounded-md border border-(--ui-input) bg-(--ui-background) p-2 font-mono text-[11px] text-(--ui-foreground)"
+				class="focus-ring type-caption min-h-24 w-full rounded-lg border border-(--ui-input) bg-(--ui-background) p-2 font-mono text-(--ui-foreground)"
 				placeholder="Paste a SystemSchema JSON object"
 				value={rawJson}
 				oninput={(e) => (rawJson = e.currentTarget.value)}
 				aria-label="Rule set JSON"
 			></textarea>
-			<Button class="w-full text-xs" disabled={!rawJson.trim()} onclick={submitJson}>Validate & apply</Button>
+			<Button class="type-label h-8 w-full" disabled={!rawJson.trim()} onclick={submitJson}>Validate & apply</Button>
 		{/if}
 
 		{#if error}
-			<p class="text-[11px] text-[#b42318]" role="alert">{error}</p>
+			<p class="type-label font-medium text-(--ui-danger)" role="alert">{error}</p>
 		{/if}
-		<p class="text-[10px] text-(--ui-muted-foreground)">
+		<p class="type-caption text-(--ui-muted-foreground)">
 			Validated against the Zod rule schema only; never touches the 3D scene directly.
 		</p>
 	{/if}
