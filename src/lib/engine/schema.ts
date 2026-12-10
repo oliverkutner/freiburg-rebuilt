@@ -25,6 +25,9 @@ export const SystemSchema = z.object({
 	shortDescription: safeText(160),
 	description: safeText(1200),
 	realWorldPrecedent: safeText(160),
+	urbanGoal: safeText(260).optional(),
+	stakeholders: z.array(safeText(80)).max(6).default([]),
+	muensterNote: safeText(260).optional(),
 	accentColor: z.string().regex(/^#[0-9a-f]{6}$/i).default('#c0392b'),
 	/** Chance (0–1) that a historic building survives. */
 	heritageProtection: z.number().min(0).max(1),

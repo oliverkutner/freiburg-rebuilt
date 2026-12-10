@@ -1,8 +1,12 @@
 import * as THREE from 'three';
+import { weatherUniforms } from './weather';
+
+export type DataLens = 'normal' | 'height' | 'heat';
 
 export const sharedUniforms = {
 	uNight: { value: 0 },
-	uTime: { value: 0 }
+	uTime: { value: 0 },
+	uLens: { value: 0 }
 };
 
 // Per style: bay width (m), floor height (m), window width (share of bay), window height (share of floor).
@@ -35,15 +39,36 @@ vec4 facade(float s, float u, float y, float seed) {
 	vec2 d = abs(f - vec2(0.5, 0.55)) - half_;
 	float win = 1.0 - smoothstep(-w.x, w.x, d.x);
 	win *= 1.0 - smoothstep(-w.y, w.y, d.y);
-	// Ground floor: shop fronts for historic/modern, plinth for baroque, none for plattenbau.
+	// Ground floor: shop fronts for historic/modern, rusticated plinth for baroque, concrete socle for plattenbau.
 	float ground = step(y, p.y);
 	if (s < 1.5) win = mix(win, (1.0 - smoothstep(-w.x, w.x, abs(f.x - 0.5) - 0.42)) * step(0.08, f.y) * step(f.y, 0.85), ground);
-	if (s > 3.5 && s < 4.5) win *= 1.0 - ground * 0.6;
+	if (s > 1.5 && s < 2.5) win *= 1.0 - ground * 0.75;
+	if (s > 3.5 && s < 4.5) win *= 1.0 - ground * 0.55;
 	float lit = step(0.52, hash12(floor(cell) + seed * 17.0));
 	float accent = 0.0;
-	if (s > 1.5 && s < 2.5) accent = 1.0 - smoothstep(0.0, w.x * 1.5 + 0.02, min(f.x, 1.0 - f.x));        // panel seams
-	if (s > 2.5 && s < 3.5) accent = 1.0 - smoothstep(0.0, w.y * 1.5 + 0.03, abs(f.y - 0.06));            // spandrels
-	if (s > 4.5) accent = step(f.y, 0.14) * step(p.y, y);                                                // planters
+	// Plattenbau (WBS 70): crisp precast concrete panel joints + recessed loggia balcony parapet strips.
+	if (s > 1.5 && s < 2.5) {
+		float seamX = 1.0 - smoothstep(0.0, w.x * 1.6 + 0.025, min(f.x, 1.0 - f.x));
+		float seamY = 1.0 - smoothstep(0.0, w.y * 1.6 + 0.025, min(f.y, 1.0 - f.y));
+		float loggia = step(0.5, mod(floor(cell.x), 3.0)) * step(p.y, y) * step(f.y, 0.34);
+		accent = max(max(seamX, seamY) * 0.85, loggia * 0.75);
+	}
+	// Glass skyscrapers: metallic horizontal spandrel bands + crisp vertical curtain-wall mullions.
+	if (s > 2.5 && s < 3.5) {
+		float spandrel = 1.0 - smoothstep(0.0, w.y * 1.6 + 0.035, abs(f.y - 0.08));
+		float mullion = (1.0 - smoothstep(0.0, w.x * 1.4 + 0.02, min(f.x, 1.0 - f.x))) * 0.55;
+		accent = max(spandrel, mullion);
+	}
+	// Baroque: classical horizontal stone cornice string-courses & rusticated ground plinth.
+	if (s > 3.5 && s < 4.5) {
+		float cornice = 1.0 - smoothstep(0.0, w.y * 1.8 + 0.03, abs(f.y - 0.05));
+		accent = max(cornice * 0.7, ground * 0.45);
+	}
+	// Singapore green towers: lush continuous biophilic balcony planter bands & white sun-louvre fins.
+	if (s > 4.5) {
+		float planter = step(f.y, 0.22) * step(p.y, y);
+		accent = planter;
+	}
 	return vec4(win * fade, lit, accent * fade, fade);
 }
 `;
@@ -53,6 +78,8 @@ export function createFacadeMaterial() {
 	const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0.0 });
 	mat.onBeforeCompile = (shader) => {
 		shader.uniforms.uNight = sharedUniforms.uNight;
+		shader.uniforms.uLens = sharedUniforms.uLens;
+		shader.uniforms.uSnow = weatherUniforms.uSnow;
 		shader.vertexShader = shader.vertexShader
 			.replace(
 				'#include <common>',
@@ -75,6 +102,8 @@ export function createFacadeMaterial() {
 				'#include <common>',
 				`#include <common>
 				uniform float uNight;
+				uniform float uLens;
+				uniform float uSnow;
 				varying vec2 vFacade;
 				varying vec3 vStyle;
 				varying float vY;
@@ -95,10 +124,14 @@ export function createFacadeMaterial() {
 					vec4 b = facade(vStyle.y, vFacade.x, vY, vSeed);
 					vec4 m = mix(a, b, vStyle.z);
 					float glassStyle = mix(step(2.5, vStyle.x) * step(vStyle.x, 3.5), step(2.5, vStyle.y) * step(vStyle.y, 3.5), vStyle.z);
-					vec3 glassCol = mix(vec3(0.20, 0.24, 0.28), diffuseColor.rgb * 0.55, glassStyle);
-					vec3 accentCol = mix(diffuseColor.rgb * 0.78, vec3(0.42, 0.6, 0.3), step(4.5, mix(vStyle.x, vStyle.y, vStyle.z)));
-					diffuseColor.rgb = mix(diffuseColor.rgb, accentCol, m.z * 0.8);
+					float greenStyle = step(4.5, mix(vStyle.x, vStyle.y, vStyle.z));
+					float skyLift = smoothstep(10.0, 180.0, vY) * 0.18 * glassStyle;
+					vec3 glassCol = mix(vec3(0.20, 0.24, 0.28), diffuseColor.rgb * 0.52 + vec3(0.08, 0.12, 0.16) * (0.5 + skyLift), glassStyle);
+					vec3 accentCol = mix(diffuseColor.rgb * 0.74, vec3(0.26, 0.52, 0.22), greenStyle);
+					diffuseColor.rgb = mix(diffuseColor.rgb, accentCol, m.z * 0.85);
 					diffuseColor.rgb = mix(diffuseColor.rgb, glassCol, m.x);
+					// Subtle vertical sky reflection gradient on tall glass towers so skyscrapers feel sleek & dimensional.
+					diffuseColor.rgb += vec3(0.06, 0.09, 0.12) * skyLift * (1.0 - uNight * 0.8);
 					// Far away: darken slightly to the average of wall + windows instead of shimmering.
 					diffuseColor.rgb *= mix(0.9, 1.0, m.w);
 					float shopFloor = 1.0 - smoothstep(2.6, 3.8, vY);
@@ -124,6 +157,26 @@ export function createFacadeMaterial() {
 					litColor = mix(farTint, winTint, m.w);
 					facadeLit = mix(farLit, nearLit, m.w);
 					isGlass = m.x;
+				}
+				// Winter snow dusting on building roofs (vFacade.y < 0.5).
+				if (uSnow > 0.5 && vFacade.y < 0.5) {
+					diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.84, 0.88, 0.94), 0.72);
+				}
+				// Analytical 3D Data Lenses: 1 = Building Height scale, 2 = Illustrative Summer Urban Heat.
+				if (uLens > 0.5 && uLens < 1.5) {
+					float ht = clamp((vY - 8.0) / 140.0, 0.0, 1.0);
+					vec3 cLow = vec3(0.14, 0.42, 0.52);
+					vec3 cMid = vec3(0.86, 0.64, 0.16);
+					vec3 cHigh = vec3(0.82, 0.16, 0.24);
+					vec3 hCol = ht < 0.35 ? mix(cLow, cMid, ht / 0.35) : mix(cMid, cHigh, (ht - 0.35) / 0.65);
+					diffuseColor.rgb = mix(diffuseColor.rgb * 0.25, hCol, 0.86);
+				} else if (uLens >= 1.5) {
+					float stCur = mix(vStyle.x, vStyle.y, vStyle.z);
+					float isGreen = step(4.5, stCur);
+					float isHot = step(1.5, stCur) * step(stCur, 3.5);
+					vec3 heatCol = mix(vec3(0.76, 0.58, 0.28), vec3(0.86, 0.24, 0.18), isHot);
+					heatCol = mix(heatCol, vec3(0.18, 0.58, 0.42), isGreen);
+					diffuseColor.rgb = mix(diffuseColor.rgb * 0.25, heatCol, 0.82);
 				}`
 			)
 			.replace(
@@ -137,6 +190,6 @@ export function createFacadeMaterial() {
 				totalEmissiveRadiance += litColor * facadeLit * uNight * 1.38;`
 			);
 	};
-	mat.customProgramCacheKey = () => 'facade-v3';
+	mat.customProgramCacheKey = () => 'facade-v5';
 	return mat;
 }

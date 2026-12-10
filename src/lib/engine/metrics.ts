@@ -86,24 +86,25 @@ export function computeMetrics(u: Universe, st: CityState) {
 		.map(([k, f]) => `${k}: ${f}`)
 		.join(', ');
 
+	const popK = residents >= 1000 ? `~${(residents / 1000).toFixed(1)}k people` : `~${Math.round(residents)} people`;
 	return {
 		residentsPerHa: {
-			label: 'Residential density',
+			label: 'Housing capacity',
 			value: Math.round(residents / ha),
-			display: `${Math.round(residents / ha)} / ha`,
-			formula: `Σ(footprint × floors × housing share) ÷ ${M2_PER_PERSON} m² per person ÷ ${ha.toFixed(0)} ha. Floors = height ÷ ${FLOOR} m; housing share comes from the OSM building type, or from the new style once rebuilt.`
+			display: popK,
+			formula: `${Math.round(residents).toLocaleString()} estimated residents (${Math.round(residents / ha)} / ha across ${ha.toFixed(0)} ha). Calculated as Σ(footprint × floors × housing share) ÷ ${M2_PER_PERSON} m² per person.`
 		},
 		greenShare: {
-			label: 'Green space',
+			label: 'Green cover',
 			value: +(green.share * 100).toFixed(1),
-			display: `${(green.share * 100).toFixed(1)} %`,
+			display: `${(green.share * 100).toFixed(1)}%`,
 			formula: `(parks + green lots + green streets + ½ × green roofs) ÷ total explored area. Hillside forest on the Schlossberg is never paved.`
 		},
 		carSpace: {
-			label: 'Street space',
+			label: 'Public vs. cars',
 			value: Math.round(carShare * 100),
-			display: `${Math.round(carShare * 100)}% cars · ${Math.round((1 - carShare) * 100)}% people`,
-			formula: `Car area = car roads (width × length) + parking lots + 12.5 m² per parked car. People area = pedestrian streets, plazas, green streets and parks.`
+			display: `${Math.round((1 - carShare) * 100)}% people · ${Math.round(carShare * 100)}% cars`,
+			formula: `People area = pedestrian streets, plazas, green streets and parks. Car area = car roads (width × length) + parking lots + 12.5 m² per parked car.`
 		},
 		walkToPark: {
 			label: 'Walk to a park',
@@ -112,7 +113,7 @@ export function computeMetrics(u: Universe, st: CityState) {
 			formula: `Average over a 40 m grid: straight-line distance to the nearest park ≥ 1,000 m² × ${DETOUR} detour ÷ ${WALK_M_PER_MIN} m/min inside the explored island.`
 		},
 		historicKept: {
-			label: 'Historic fabric',
+			label: 'Old Town kept',
 			value: historicKept,
 			display: `${Math.round((historicKept / Math.max(1, historicTotal)) * 100)}% · ${landmarksKept}/6 sites`,
 			formula: `${historicKept} of ${historicTotal} medieval-ring or OSM-listed buildings stand unchanged; ${landmarksKept}/6 tracked Altstadt landmarks survive${landmarkChanges ? ` (${landmarkChanges})` : ''}.`

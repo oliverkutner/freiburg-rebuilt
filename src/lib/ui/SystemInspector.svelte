@@ -12,39 +12,86 @@
 
 	const app = getApp();
 
-	const featureMeta: Record<string, { label: string; target: () => [number, number, number] }> = {
-		'parade-boulevard': { label: 'Parade boulevard', target: () => [20, 40, 340] },
-		'palace-axis': {
-			label: 'Palace & garden axis',
-			target: () => {
-				const c = app.universe.features['palace-axis']?.clear[0]?.c;
-				return c ? [c[0], c[1] - 40, 460] : [232, -260, 460];
-			}
+	interface EditorialBrief {
+		takeaway: string;
+		gains: string;
+		givesUp: string;
+		spots: { label: string; x: number; z: number; h: number }[];
+	}
+
+	const BRIEFS: Record<string, EditorialBrief> = {
+		today: {
+			takeaway: 'A pedestrian medieval centre ringed by trams, Bächle canals, and forested Schlossberg slopes.',
+			gains: 'Walkable historic charm, trams, and a 90-second walk to green space.',
+			givesUp: 'Modest housing supply capped by historic rooflines.',
+			spots: [
+				{ label: 'Münster & market', x: 222, z: -66, h: 240 },
+				{ label: 'Hauptbahnhof', x: -570, z: -260, h: 360 },
+				{ label: 'Schlossberg', x: 740, z: -40, h: 480 }
+			]
 		},
-		megaproject: {
-			label: 'Supertall megaproject',
-			target: () => {
-				const c = app.universe.features.megaproject?.clear[0]?.c;
-				return c ? [c[0], c[1], 460] : [-120, -40, 460];
-			}
+		'social-democracy': {
+			takeaway: 'Car-free quiet streets, Vauban solar rooftops, and pocket parks across the entire core.',
+			gains: 'Zero kerbside cars, 31% green cover, and 97% of Old Town preserved.',
+			givesUp: 'Private car convenience and high-rise housing capacity.',
+			spots: [
+				{ label: 'Solar bike hubs', x: 185, z: -66, h: 250 },
+				{ label: 'Green corridors', x: 90, z: 70, h: 340 }
+			]
 		},
-		'skyline-cluster': {
-			label: 'High-rise cluster',
-			target: () => {
-				const c = app.universe.features['skyline-cluster']?.clear[0]?.c;
-				return c ? [c[0], c[1], 520] : [-250, -60, 520];
-			}
+		'unregulated-capitalism': {
+			takeaway: 'Housing capacity more than doubles — while 87% of Old Town yields to corporate towers, 6-lane roads, and parking.',
+			gains: 'Rapid speculative density and unrestricted drive-up access.',
+			givesUp: 'Trams, Martinstor, urban parks, and medieval street life.',
+			spots: [
+				{ label: 'Helipads & skyline', x: -320, z: -120, h: 460 },
+				{ label: 'Commercial Münster', x: 215, z: -55, h: 240 }
+			]
 		},
-		'green-corridors': { label: 'Green corridors', target: () => [110, 80, 360] }
+		'gdr-communism': {
+			takeaway: 'Nearly 3× as many residents fit into WBS 70 prefab slabs beside a 60 m parade boulevard and 195 m TV tower.',
+			gains: 'High public housing capacity paired with strong tram transit.',
+			givesUp: 'Fine-grained medieval blocks, independent commerce, and church autonomy.',
+			spots: [
+				{ label: '195 m Fernsehturm', x: -22, z: -112, h: 440 },
+				{ label: 'Kulturpalast gate', x: 10, z: -160, h: 340 },
+				{ label: 'Secularized Münster', x: 205, z: -72, h: 250 }
+			]
+		},
+		'absolute-monarchy': {
+			takeaway: 'One royal sightline cuts a Versailles garden axis from the gilded Residenzschloss straight into the Münster.',
+			gains: 'Monumental harmony, tranquil gardens, and preserved court order.',
+			givesUp: 'Mass transit, everyday density, and organic street evolution.',
+			spots: [
+				{ label: 'Residenzschloss', x: 232, z: -380, h: 420 },
+				{ label: 'Garden & fountain', x: 232, z: -268, h: 340 },
+				{ label: 'Royal Hofkirche', x: 210, z: -72, h: 250 }
+			]
+		},
+		'singapore-technocracy': {
+			takeaway: 'Vertical density without losing nature: 2.6× more residents AND 35% green cover via skybridges and green towers.',
+			gains: 'Dense public housing, lush biophilic towers, and car-lite trams.',
+			givesUp: 'Low-rise skyline intimacy and lighter public-space oversight.',
+			spots: [
+				{ label: 'Pinnacle skybridges', x: -160, z: -40, h: 420 },
+				{ label: 'Supertree grove', x: 465, z: -305, h: 340 },
+				{ label: 'Eco Münsterplatz', x: 215, z: -55, h: 240 }
+			]
+		},
+		'dubai-autocracy': {
+			takeaway: 'A 350 m Y-shaped supertall spire, chrome torus pavilion, and VIP helipads turn Freiburg into a prestige showcase.',
+			gains: 'Triple housing/office capacity and global landmark spectacle.',
+			givesUp: 'Medieval fabric, public parks, and low-surveillance street life.',
+			spots: [
+				{ label: '350 m Y-spire', x: -370, z: -60, h: 580 },
+				{ label: 'Torus & lagoon', x: -345, z: -100, h: 300 },
+				{ label: 'Luxury Münsterplatz', x: 215, z: -55, h: 240 }
+			]
+		}
 	};
 
-	const quickPlaces = [
-		{ name: 'Münster', x: 232, z: -72, h: 250 },
-		{ name: 'Hauptbahnhof', x: -570, z: -339, h: 360 },
-		{ name: 'Schlossberg', x: 740, z: -40, h: 480 }
-	];
-
 	const accent = $derived(app.system?.accentColor ?? '#627280');
+	const brief = $derived(BRIEFS[app.systemId] ?? null);
 	const compareBaseline = $derived(app.compare ? app.compareState : app.today);
 	const comparingToDifferent = $derived(
 		app.compare ? app.compareId !== app.systemId : app.systemId !== TODAY_ID
@@ -62,23 +109,6 @@
 		});
 	});
 
-	const ruleTags = $derived.by(() => {
-		const s = app.system;
-		if (!s) return ['Pedestrian Altstadt', 'Tram network', 'Protected heritage'];
-		const tags: string[] = [];
-		const rp = s.roadPolicy;
-		tags.push(rp.carLanes === 0 ? 'Car-free core' : `${rp.carLanes}-lane main roads`);
-		tags.push(rp.tramKept ? 'Trams kept' : 'No trams');
-		tags.push(rp.pedestrianZones ? 'Pedestrian zones' : 'Cars in centre');
-		if (s.publicSpaceSurveillance >= 0.6) tags.push('Heavy surveillance');
-		else if (s.publicSpaceSurveillance <= 0.15) tags.push('Low surveillance');
-		for (const [k, fate] of Object.entries(s.landmarkFate)) {
-			if (fate === 'demolished') tags.push(`${k[0].toUpperCase()}${k.slice(1)} demolished`);
-			else if (fate === 'centerpiece') tags.push(`${k[0].toUpperCase()}${k.slice(1)} centrepiece`);
-		}
-		return tags.slice(0, 5);
-	});
-
 	const fmtDelta = (d: number) => `${d > 0 ? '+' : ''}${Math.round(d * 100)}%`;
 
 	function deltaTone(key: string, d: number) {
@@ -92,24 +122,24 @@
 
 {#if app.inspectorOpen}
 	<aside
-		class="panel flex max-h-[calc(100vh-8.5rem)] w-[22rem] flex-col overflow-hidden"
+		class="panel flex max-h-[calc(100dvh-8.5rem)] w-[min(22.5rem,calc(100vw-1.5rem))] flex-col overflow-hidden"
 		style:border-top="3px solid {accent}"
 		aria-label="System inspector"
 	>
 		<div class="flex items-start justify-between gap-2 px-3.5 pt-3 pb-2">
 			<div class="min-w-0">
 				<h2 class="type-title truncate">{app.system?.name ?? 'Freiburg today'}</h2>
-				<p class="type-label truncate text-(--ui-muted-foreground)">
+				<p class="type-caption truncate text-(--ui-muted-foreground)">
 					{app.system
 						? app.system.realWorldPrecedent
 						: `${app.todayBuildingCount.toLocaleString()} buildings · Altstadt, Bahnhof & Schlossberg`}
 				</p>
 			</div>
-			<Tooltip delay={250}>
+			<Tooltip delay={250} container={app.popupRoot}>
 				<TooltipTrigger
 					class="focus-ring flex size-8 shrink-0 items-center justify-center rounded-lg border-0 bg-transparent text-(--ui-muted-foreground) shadow-none hover:bg-(--ui-muted) hover:text-(--ui-foreground)"
 					aria-label="Collapse inspector"
-					onclick={() => (app.inspectorOpen = false)}
+					onclick={() => app.openInspector(false)}
 				>
 					<PanelRightClose class="size-4" aria-hidden="true" />
 				</TooltipTrigger>
@@ -117,59 +147,63 @@
 			</Tooltip>
 		</div>
 
-		<div class="flex flex-col gap-3 overflow-y-auto px-3.5 pb-3">
-			<div class="flex flex-wrap gap-1.5">
-				{#each ruleTags as tag (tag)}
-					<span class="chip type-label rounded-md px-2 py-0.5 font-medium">{tag}</span>
-				{/each}
-			</div>
+		<div class="flex flex-col gap-2.5 overflow-y-auto px-3.5 pb-3">
+			{#if brief}
+				<p class="type-label leading-snug text-(--ui-foreground)">{brief.takeaway}</p>
 
-			{#if app.system && app.system.signatureFeatures.length > 0}
-				<div class="flex flex-wrap items-center gap-1.5">
-					<span class="type-label font-medium text-(--ui-muted-foreground)">Inspect:</span>
-					{#each app.system.signatureFeatures as fid (fid)}
-						{@const fm = featureMeta[fid]}
-						{#if fm}
+				{#if app.activeSights.length > 0}
+					<div class="flex flex-col gap-1">
+						<span class="type-caption font-semibold uppercase tracking-wider text-(--ui-muted-foreground)">Unique sights (click to explain)</span>
+						<div class="flex flex-wrap items-center gap-1.5">
+							{#each app.activeSights as sight (sight.id)}
+								<button
+									type="button"
+									class="focus-ring type-caption inline-flex h-7 cursor-pointer items-center gap-1 rounded-full border border-(--ui-border) bg-(--ui-background) px-2.5 font-medium transition-colors hover:border-(--ui-primary) hover:text-(--ui-primary) active:scale-[0.97]"
+									onclick={() => app.inspectSight(sight)}
+								>
+									<Compass class="size-3 shrink-0" style="color: {accent}" aria-hidden="true" />
+									<span class="max-w-[11rem] truncate">{sight.name.replace(/ \(.*\)$/, '')}</span>
+								</button>
+							{/each}
+						</div>
+					</div>
+				{:else}
+					<div class="flex flex-wrap items-center gap-1.5">
+						{#each brief.spots as sp (sp.label)}
 							<button
 								type="button"
-								class="focus-ring type-label inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border border-(--ui-border) bg-(--ui-background) px-2.5 font-medium transition-colors hover:border-(--ui-primary) hover:text-(--ui-primary) active:scale-[0.97]"
-								onclick={() => {
-									const [x, z, h] = fm.target();
-									app.flyTo(x, z, h);
-								}}
+								class="focus-ring type-caption inline-flex h-7 cursor-pointer items-center gap-1 rounded-full border border-(--ui-border) bg-(--ui-background) px-2.5 font-medium transition-colors hover:border-(--ui-primary) hover:text-(--ui-primary) active:scale-[0.97]"
+								onclick={() => app.flyTo(sp.x, sp.z, sp.h)}
 							>
-								<Compass class="size-3.5 shrink-0" style="color: {accent}" aria-hidden="true" />{fm.label}
+								<MapPin class="size-3 shrink-0 text-(--ui-muted-foreground)" aria-hidden="true" />
+								{sp.label}
 							</button>
-						{/if}
-					{/each}
-				</div>
-			{:else if !app.system}
-				<div class="flex flex-wrap items-center gap-1.5">
-					<span class="type-label font-medium text-(--ui-muted-foreground)">Jump to:</span>
-					{#each quickPlaces as qp (qp.name)}
-						<button
-							type="button"
-							class="focus-ring type-label inline-flex h-7 cursor-pointer items-center gap-1 rounded-full border border-(--ui-border) bg-(--ui-background) px-2.5 font-medium transition-colors hover:border-(--ui-primary) hover:text-(--ui-primary) active:scale-[0.97]"
-							onclick={() => app.flyTo(qp.x, qp.z, qp.h)}
-						>
-							<MapPin class="size-3.5 shrink-0 text-(--ui-muted-foreground)" aria-hidden="true" />{qp.name}
-						</button>
-					{/each}
-				</div>
+						{/each}
+					</div>
+				{/if}
 			{/if}
 
-			<div class="border-t border-(--ui-border) pt-2.5">
-				<div class="mb-1.5 flex items-center justify-between">
-					<span class="type-caption font-semibold tracking-wider text-(--ui-muted-foreground) uppercase">Measured impact</span>
-					{#if comparingToDifferent}
-						<span class="type-caption text-(--ui-muted-foreground)">vs {app.compare ? app.compareLabel : 'today'}</span>
-					{/if}
+			<div class="border-t border-(--ui-border) pt-2">
+				<div class="mb-1 flex items-center justify-between gap-2">
+					<span class="type-caption font-semibold tracking-wider text-(--ui-muted-foreground) uppercase">City outcome</span>
+					<div class="flex items-center gap-2">
+						{#if comparingToDifferent}
+							<span class="type-caption text-(--ui-muted-foreground)">vs {app.compare ? app.compareLabel : 'today'}</span>
+						{/if}
+						<button
+							type="button"
+							class="focus-ring type-caption cursor-pointer rounded px-1 font-medium text-(--ui-primary) hover:underline"
+							onclick={() => (app.matrixOpen = true)}
+						>
+							All 6 →
+						</button>
+					</div>
 				</div>
 
-				<ul class="flex flex-col gap-1">
+				<ul class="flex flex-col gap-0.5">
 					{#each rows as r (r.key)}
 						<li>
-							<Tooltip delay={120}>
+							<Tooltip delay={120} container={app.popupRoot}>
 								<TooltipTrigger class="focus-ring flex h-auto w-full flex-col gap-1 rounded-lg border-0 bg-transparent px-1.5 py-1 text-left font-normal shadow-none hover:bg-(--ui-muted)">
 									<span class="flex w-full items-baseline justify-between gap-2">
 										<span class="type-label shrink-0 text-(--ui-muted-foreground) underline decoration-dotted underline-offset-2">{r.label}</span>
@@ -182,8 +216,8 @@
 									</span>
 									{#if r.key === 'carSpace'}
 										<span class="flex h-1.5 w-full overflow-hidden rounded-full bg-(--ui-border)">
-											<span class="h-full bg-[#c46b4c] transition-[width] duration-300" style:width="{r.value}%"></span>
 											<span class="h-full bg-[#6d9d66] transition-[width] duration-300" style:width="{100 - r.value}%"></span>
+											<span class="h-full bg-[#c46b4c] transition-[width] duration-300" style:width="{r.value}%"></span>
 										</span>
 									{:else if r.key === 'greenShare'}
 										<span class="flex h-1.5 w-full overflow-hidden rounded-full bg-(--ui-border)">
@@ -198,17 +232,54 @@
 				</ul>
 			</div>
 
-			<Collapsible class="border-t border-(--ui-border) pt-2">
+			{#if brief}
+				<div class="grid grid-cols-2 gap-1.5 rounded-lg bg-(--ui-muted) p-2">
+					<div>
+						<div class="type-caption font-semibold text-(--ui-positive)">Gains</div>
+						<p class="type-caption mt-0.5 leading-snug text-(--ui-foreground)">{brief.gains}</p>
+					</div>
+					<div>
+						<div class="type-caption font-semibold text-(--ui-warning)">Trade-off</div>
+						<p class="type-caption mt-0.5 leading-snug text-(--ui-foreground)">{brief.givesUp}</p>
+					</div>
+				</div>
+			{/if}
+
+			<Collapsible class="border-t border-(--ui-border) pt-1.5">
 				<CollapsibleTrigger class="focus-ring type-label flex h-8 w-full cursor-pointer items-center justify-between rounded-lg border-0 bg-transparent px-1.5 font-medium text-(--ui-muted-foreground) shadow-none hover:bg-(--ui-muted) hover:text-(--ui-foreground)">
-					<span class="flex items-center gap-1.5"><Info class="size-3.5" aria-hidden="true" />About & rule parameters</span>
+					<span class="flex items-center gap-1.5"><Info class="size-3.5" aria-hidden="true" />Stakeholders, Münster & rules</span>
 					<ChevronDown class="chevron-rot size-4 transition-transform duration-150" aria-hidden="true" />
 				</CollapsibleTrigger>
 				<CollapsiblePanel>
-					<div class="type-body flex flex-col gap-2.5 pt-2">
+					<div class="type-body flex flex-col gap-2 pt-2">
 						{#if app.system}
 							{@const s = app.system}
-							<p class="text-(--ui-foreground)">{s.description}</p>
-							<dl class="type-label grid grid-cols-2 gap-x-3 gap-y-2 rounded-lg bg-(--ui-muted) p-2.5">
+							{#if s.stakeholders?.length}
+								<div>
+									<div class="type-caption mb-1 font-semibold uppercase tracking-wider text-(--ui-muted-foreground)">Who decides</div>
+									<div class="flex flex-wrap gap-1">
+										{#each s.stakeholders as st (st)}
+											<span class="chip type-caption rounded-md px-2 py-0.5 font-medium">{st}</span>
+										{/each}
+									</div>
+								</div>
+							{/if}
+							{#if s.muensterNote}
+								<div class="rounded-lg border border-(--ui-border) px-2.5 py-2">
+									<div class="flex items-center justify-between gap-2">
+										<span class="type-caption font-semibold uppercase tracking-wider text-(--ui-muted-foreground)">Münster & square</span>
+										<button
+											type="button"
+											class="focus-ring type-caption cursor-pointer rounded px-1 font-medium text-(--ui-primary) hover:underline"
+											onclick={() => app.flyTo(222, -62, 240)}
+										>
+											View →
+										</button>
+									</div>
+									<p class="type-caption mt-0.5 leading-snug text-(--ui-foreground)">{s.muensterNote}</p>
+								</div>
+							{/if}
+							<dl class="type-caption grid grid-cols-2 gap-x-3 gap-y-1.5 rounded-lg bg-(--ui-muted) p-2.5">
 								<div>
 									<dt class="text-(--ui-muted-foreground)">Height cap</dt>
 									<dd class="font-semibold tabular-nums">{s.maxBuildingHeight} m</dd>
@@ -227,10 +298,8 @@
 								</div>
 							</dl>
 						{:else}
-							<p class="text-(--ui-foreground)">
-								OpenStreetMap baseline across {app.todayBuildingCount.toLocaleString()} buildings spanning the historic
-								Altstadt, Hauptbahnhof, Stühlinger (Herz-Jesu-Kirche), Stadtgarten, and Schlossberg. Pick any political
-								system on the left to watch the same streets rebuild under its rules.
+							<p class="type-label text-(--ui-muted-foreground)">
+								Built from real OpenStreetMap footprints ({app.todayBuildingCount.toLocaleString()} buildings) and Copernicus EU-DEM elevation across Freiburg's Altstadt, Hauptbahnhof, Stühlinger, and Schlossberg.
 							</p>
 						{/if}
 					</div>
@@ -241,12 +310,13 @@
 {:else}
 	<button
 		type="button"
-		class="panel focus-ring type-body inline-flex h-9 cursor-pointer items-center gap-2 px-3 font-medium active:scale-[0.97]"
+		class="panel focus-ring type-label inline-flex h-9 cursor-pointer items-center gap-2 px-3 font-medium active:scale-[0.97]"
 		aria-label="Open system inspector"
-		onclick={() => (app.inspectorOpen = true)}
+		onclick={() => app.openInspector(true)}
 	>
 		<span class="size-2.5 rounded-full" style:background={accent}></span>
-		<span>{app.system?.name ?? 'Freiburg today'}</span>
+		<span class="hidden sm:inline">{app.system?.name ?? 'Freiburg today'}</span>
+		<span class="sm:hidden">Impact</span>
 		<PanelRightOpen class="size-4 text-(--ui-muted-foreground)" aria-hidden="true" />
 	</button>
 {/if}

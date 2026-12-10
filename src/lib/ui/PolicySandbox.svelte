@@ -76,7 +76,7 @@
 
 {#if app.sandboxOpen && !app.uiHidden}
 	<aside
-		class="panel flex max-h-[calc(100vh-9.5rem)] w-80 flex-col overflow-hidden"
+		class="panel flex max-h-[calc(100dvh-9rem)] w-[min(20.5rem,calc(100vw-1.5rem))] flex-col overflow-hidden"
 		aria-label="Live policy sandbox"
 	>
 		<div class="flex items-center justify-between gap-2 border-b border-(--ui-border) px-3.5 py-2.5">

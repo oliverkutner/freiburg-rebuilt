@@ -75,6 +75,49 @@ function validRidge(outer: Vec2[], rOuter: Vec2[]) {
 	return true;
 }
 
+/** Shared roof-geometry layout used by both BuildingsLayer and rooftop solar/architecture placement. */
+export function roofPitchSpec(b: Building): { outer: Vec2[]; holes: Vec2[][]; rOuter: Vec2[]; pitched: boolean } {
+	const outer = signed(b.ring) < 0 ? b.ring : [...b.ring].reverse();
+	const holes = b.holes.map((h) => (signed(h) > 0 ? h : [...h].reverse()));
+	const ax = principalAxis(outer);
+	const elongated = ax.halfL > ax.halfW * 1.4;
+	const kMinor = elongated ? 0.06 : 0.3;
+	const kMajor = elongated ? 0.88 : 0.3;
+	const ridge = (p: Vec2): Vec2 => {
+		const dx = p[0] - ax.c[0], dz = p[1] - ax.c[1];
+		const a = dx * ax.major[0] + dz * ax.major[1];
+		const m = dx * ax.minor[0] + dz * ax.minor[1];
+		return [ax.c[0] + ax.major[0] * a * kMajor + ax.minor[0] * m * kMinor, ax.c[1] + ax.major[1] * a * kMajor + ax.minor[1] * m * kMinor];
+	};
+	const absArea = Math.abs(signed(outer)) / 2;
+	const concave = !holes.length && absArea < hullArea(outer) * 0.88;
+	let rOuter: Vec2[] = outer;
+	let pitched = false;
+	if (!holes.length) {
+		if (concave) {
+			const d = Math.min(4, Math.max(1.2, ax.halfW * 0.35));
+			const cand = inset(outer, d);
+			if (validRidge(outer, cand)) {
+				rOuter = cand;
+				pitched = true;
+			} else {
+				const gentle = inset(outer, Math.min(1.5, d * 0.4));
+				if (validRidge(outer, gentle)) {
+					rOuter = gentle;
+					pitched = true;
+				}
+			}
+		} else {
+			const cand = outer.map(ridge);
+			if (validRidge(outer, cand)) {
+				rOuter = cand;
+				pitched = true;
+			}
+		}
+	}
+	return { outer, holes, rOuter, pitched };
+}
+
 /** All extruded buildings of a universe as one mesh whose heights, colours and styles animate. */
 export class BuildingsLayer {
 	readonly mesh: THREE.Mesh;
@@ -103,8 +146,7 @@ export class BuildingsLayer {
 
 		for (const b of this.items) {
 			const seed = (hashString(b.id) % 1000) / 1000;
-			const outer = signed(b.ring) < 0 ? b.ring : [...b.ring].reverse();
-			const holes = b.holes.map((h) => (signed(h) > 0 ? h : [...h].reverse()));
+			const { outer, holes, rOuter, pitched } = roofPitchSpec(b);
 			const push = (x: number, z: number, lvl: number, roof: number, u: number, wall: number) => {
 				P.push(x, testY[lvl], z); N.push(0, 1, 0); F.push(u, wall); S.push(seed); AN.push(b.centroid[0], b.centroid[1]);
 				B.push(b.index); L.push(lvl); RF.push(roof);
@@ -142,42 +184,6 @@ export class BuildingsLayer {
 
 			// Roof: pitched eave→ridge skirts + ridge cap when the ridge is geometrically valid;
 			// courtyard buildings (holes) and complex serrated footprints sit flat directly on top of the walls (lvl = 1).
-			const ax = principalAxis(outer);
-			const elongated = ax.halfL > ax.halfW * 1.4;
-			const kMinor = elongated ? 0.06 : 0.3;
-			const kMajor = elongated ? 0.88 : 0.3;
-			const ridge = (p: Vec2): Vec2 => {
-				const dx = p[0] - ax.c[0], dz = p[1] - ax.c[1];
-				const a = dx * ax.major[0] + dz * ax.major[1];
-				const m = dx * ax.minor[0] + dz * ax.minor[1];
-				return [ax.c[0] + ax.major[0] * a * kMajor + ax.minor[0] * m * kMinor, ax.c[1] + ax.major[1] * a * kMajor + ax.minor[1] * m * kMinor];
-			};
-			const absArea = Math.abs(signed(outer)) / 2;
-			const concave = !holes.length && absArea < hullArea(outer) * 0.88;
-			let rOuter: Vec2[] = outer;
-			let pitched = false;
-			if (!holes.length) {
-				if (concave) {
-					const d = Math.min(4, Math.max(1.2, ax.halfW * 0.35));
-					const cand = inset(outer, d);
-					if (validRidge(outer, cand)) {
-						rOuter = cand;
-						pitched = true;
-					} else {
-						const gentle = inset(outer, Math.min(1.5, d * 0.4));
-						if (validRidge(outer, gentle)) {
-							rOuter = gentle;
-							pitched = true;
-						}
-					}
-				} else {
-					const cand = outer.map(ridge);
-					if (validRidge(outer, cand)) {
-						rOuter = cand;
-						pitched = true;
-					}
-				}
-			}
 			if (pitched) {
 				for (let i = 0; i < outer.length; i++) {
 					const j = (i + 1) % outer.length;

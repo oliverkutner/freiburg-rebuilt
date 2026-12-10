@@ -5,9 +5,13 @@ import type { SystemRules } from '#lib/engine/schema.ts';
 import type { CityState } from '#lib/engine/types.ts';
 import type { Universe } from '#lib/engine/universe.ts';
 import type { OrthographicCamera } from 'three';
+import type { UniqueSight } from '#lib/scene/architecture.ts';
 import type { CameraPath, IsoCameraRig } from '#lib/scene/camera.ts';
+import type { DataLens } from '#lib/scene/facade.ts';
 import { LIGHTING, type LightingId } from '#lib/scene/lighting.ts';
+import { CitySoundscape } from '#lib/scene/soundscape.ts';
 import type { Terrain } from '#lib/scene/terrain.ts';
+import type { WeatherId } from '#lib/scene/weather.ts';
 import type { PickedSite } from '#lib/scene/world.ts';
 import { STORY_CHAPTERS } from './story';
 import { systems as builtIn } from '#lib/systems/index.ts';
@@ -23,6 +27,9 @@ export class AppState {
 	compare = $state(false);
 	split = $state(0.5);
 	lighting = $state<LightingId>('day');
+	weather = $state<WeatherId>('clear');
+	lens = $state<DataLens>('normal');
+	soundOn = $state(false);
 	fog = $state(0.2);
 	aspect = $state<Aspect>('free');
 	safeArea = $state(false);
@@ -30,12 +37,15 @@ export class AppState {
 	hq = $state(false);
 	uiHidden = $state(false);
 	captionHidden = $state(false);
+	pickerOpen = $state(true);
 	inspectorOpen = $state(true);
 	sandboxOpen = $state(false);
+	matrixOpen = $state(false);
 	hasInteracted = $state(false);
 	playing = $state<string | null>(null);
 	fps = $state(0);
 	paths = $state.raw<CameraPath[]>([]);
+	activeSights = $state.raw<UniqueSight[]>([]);
 	worldReady = $state(false);
 
 	// Click-to-inspect building / landmark card
@@ -51,6 +61,9 @@ export class AppState {
 	recording = $state(false);
 	recordingSeconds = $state(0);
 
+	// Portal host inside <main data-theme={theme}> so popovers/tooltips stay out of flex toolbars (fixes Safari flex stretch)
+	popupRoot = $state<HTMLElement | null>(null);
+
 	rig: IsoCameraRig | null = null;
 	home: Parameters<IsoCameraRig['setGoal']>[0] | null = null;
 	onRenderFrame: FrameProjector | null = null;
@@ -58,6 +71,7 @@ export class AppState {
 	getCanvas: (() => HTMLCanvasElement | null) | null = null;
 
 	private cache = new Map<string, { state: CityState; metrics: Metrics }>();
+	private sound = new CitySoundscape();
 	private mediaRecorder: MediaRecorder | null = null;
 	private recordChunks: Blob[] = [];
 	private recordTimer: ReturnType<typeof setInterval> | null = null;
@@ -81,7 +95,35 @@ export class AppState {
 			}
 			const light = q.get('light');
 			if (light && light in LIGHTING) this.lighting = light as LightingId;
-			if (window.innerWidth < 960) this.inspectorOpen = false;
+			if (window.innerWidth < 1024) this.inspectorOpen = false;
+			if (window.innerWidth < 768) this.pickerOpen = false;
+		}
+	}
+
+	/** Keep side drawers mutually exclusive on phones/tablets (< 960px) so panels never collide. */
+	private isCompactViewport() {
+		return typeof window !== 'undefined' && window.innerWidth < 960;
+	}
+
+	openPicker(next: boolean) {
+		this.pickerOpen = next;
+		if (next && this.isCompactViewport()) {
+			this.inspectorOpen = false;
+			this.sandboxOpen = false;
+		}
+	}
+
+	openInspector(next: boolean) {
+		this.inspectorOpen = next;
+		if (next) this.sandboxOpen = false;
+		if (next && this.isCompactViewport()) this.pickerOpen = false;
+	}
+
+	openSandbox(next: boolean) {
+		this.sandboxOpen = next;
+		if (next && this.isCompactViewport()) {
+			this.pickerOpen = false;
+			this.inspectorOpen = false;
 		}
 	}
 
@@ -137,7 +179,7 @@ export class AppState {
 		this.hasInteracted = true;
 	}
 
-	flyTo(x: number, z: number, viewHeight = 320, azimuth?: number) {
+	flyTo(x: number, z: number, viewHeight = 320, azimuth?: number, elevation?: number) {
 		if (!this.rig) return;
 		this.playing = null;
 		this.rig.interrupt();
@@ -146,7 +188,51 @@ export class AppState {
 			viewHeight
 		};
 		if (azimuth !== undefined) goal.azimuth = azimuth;
+		if (elevation !== undefined) goal.elevation = elevation;
 		this.rig.setGoal(goal);
+	}
+
+	/** Drop to low-angle human street scale to feel street canyons vs. pedestrian lanes. */
+	flyStreetLevel(spot: 'kjs' | 'muenster') {
+		this.stopStory();
+		if (spot === 'muenster') this.flyTo(212, -52, 85, 32, 19);
+		else this.flyTo(15, 22, 82, 12, 18);
+	}
+
+	/** Fly directly to one of the active system's unique sights and open its architectural explainer card. */
+	inspectSight(s: UniqueSight) {
+		this.selectedSite = {
+			id: s.id,
+			name: s.name,
+			subtitle: s.typology,
+			x: s.x,
+			z: s.z,
+			historic: false,
+			protectedSite: false,
+			status: 'sight',
+			todayHeight: null,
+			activeHeight: Math.round(s.height),
+			todayStyle: null,
+			activeStyle: s.precedent,
+			lotAfter: null,
+			landmarkFate: null,
+			sight: s
+		};
+		this.flyTo(s.x, s.z, Math.max(220, Math.min(540, s.height * 1.9 + 180)));
+	}
+
+	toggleSound() {
+		this.soundOn = !this.soundOn;
+		this.sound.setSystem(this.systemId);
+		this.sound.setEnabled(this.soundOn);
+	}
+
+	syncSound() {
+		this.sound.setSystem(this.systemId);
+	}
+
+	disposeAudio() {
+		this.sound.dispose();
 	}
 
 	resetView() {

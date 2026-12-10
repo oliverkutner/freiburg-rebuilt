@@ -111,6 +111,28 @@ export function applySystem(u: Universe, rules: SystemRules, seed: number): City
 			surface = SURFACE.green; car = 0; w = Math.max(w, 8);
 		}
 		if (feats.has('parade-boulevard') && r.name === 'Kaiser-Joseph-Straße') { w = 60; surface = SURFACE.paving; car = 0; }
+		// Remove roads that pass through (even between endpoints!) the Baroque Residenzschloss/parterre or megaproject lagoon plaza.
+		for (const f of ['palace-axis', 'megaproject'] as const) {
+			if (!feats.has(f)) continue;
+			const clearRects = u.features[f]?.clear ?? [];
+			let hits = false;
+			for (let i = 0; i < r.pts.length && !hits; i++) {
+				const [ax, az] = r.pts[i];
+				if (clearRects.some((rect) => inRect(ax, az, rect))) { hits = true; break; }
+				if (i === 0) continue;
+				const [px, pz] = r.pts[i - 1];
+				const steps = Math.max(1, Math.ceil(Math.hypot(ax - px, az - pz) / 8));
+				for (let k = 1; k < steps; k++) {
+					const sx = px + ((ax - px) * k) / steps, sz = pz + ((az - pz) * k) / steps;
+					if (clearRects.some((rect) => inRect(sx, sz, rect))) { hits = true; break; }
+				}
+			}
+			if (hits) {
+				w = 0;
+				surface = SURFACE.removed;
+				car = 0;
+			}
+		}
 		st.roads.width[r.index] = w;
 		st.roads.surface[r.index] = surface;
 		st.roads.car[r.index] = car;
@@ -362,9 +384,13 @@ function generateProps(u: Universe, st: CityState, p: PropParams) {
 		});
 	}
 
+	const palaceCore = st.features.includes('palace-axis') ? u.features['palace-axis'].clear[0] : null;
+	const inPalaceParterre = (x: number, z: number) =>
+		palaceCore != null && Math.abs(x - palaceCore.c[0]) < palaceCore.halfW - 4 && z > -425 && z < -108;
+
 	// 2. Real (OSM) trees, unless the system paved over them or widened a road through them.
 	u.trees.forEach(([x, z], i) => {
-		if (rand('osm-tree', i) < keepTree && free(x, z) && offRoad(x, z, 0.5) && occ.place(x, z, 1.2))
+		if (rand('osm-tree', i) < keepTree && !inPalaceParterre(x, z) && free(x, z) && offRoad(x, z, 0.5) && occ.place(x, z, 1.2))
 			trees.push({ id: `t${i}`, x, z, rot: rand('tr', i) * 6.28, s: 0.8 + rand('ts', i) * 0.5, c: Math.floor(rand('tc', i) * 4) });
 	});
 
@@ -377,7 +403,7 @@ function generateProps(u: Universe, st: CityState, p: PropParams) {
 				for (const side of [-1, 1]) {
 					const off = surf === SURFACE.green ? side * w * 0.25 : side * (w / 2 + 2.5);
 					const tx = x + nx * off, tz = z + nz * off;
-					if (R('av', r.index, k, side) < p.avenue && free(tx, tz) && (surf === SURFACE.green || offRoad(tx, tz, 1)) && occ.place(tx, tz, 2.2))
+					if (R('av', r.index, k, side) < p.avenue && !inPalaceParterre(tx, tz) && free(tx, tz) && (surf === SURFACE.green || offRoad(tx, tz, 1)) && occ.place(tx, tz, 2.2))
 						trees.push({ id: `a${r.index}-${k}-${side}`, x: tx, z: tz, rot: R('avr', r.index, k) * 6.28, s: 0.75 + 0.3 * R('avs', r.index, k, side), c: Math.floor(R('avc', r.index, k) * 4) });
 				}
 			});
@@ -391,7 +417,7 @@ function generateProps(u: Universe, st: CityState, p: PropParams) {
 			const [x, z] = b.ring[Math.floor(R('lt', b.id, k) * b.ring.length)];
 			const t = 0.25 + 0.6 * R('ltt', b.id, k);
 			const tx = b.centroid[0] + (x - b.centroid[0]) * t, tz = b.centroid[1] + (z - b.centroid[1]) * t;
-			if (pointInPoly(tx, tz, b.ring) && free(tx, tz) && occ.place(tx, tz, 2))
+			if (pointInPoly(tx, tz, b.ring) && !inPalaceParterre(tx, tz) && free(tx, tz) && occ.place(tx, tz, 2))
 				trees.push({ id: `g${b.index}-${k}`, x: tx, z: tz, rot: R('lr', b.id, k) * 6.28, s: 0.7 + 0.5 * R('ls', b.id, k), c: Math.floor(R('lc', b.id, k) * 4) });
 		}
 	}

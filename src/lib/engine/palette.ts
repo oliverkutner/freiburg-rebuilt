@@ -11,18 +11,24 @@ const hex = (h: string): [number, number, number] => [
 const WALLS: Record<StyleIndex, string[]> = {
 	[STYLE.historic]: ['#f2d6c9', '#ecc7b5', '#f4e3d0', '#e8cdb8', '#f1dccd', '#efe6d8', '#e7c2b0', '#f5ebe0', '#e4d6c8', '#f0cdbd', '#eadbc4', '#f3e0d6'],
 	[STYLE.modern]: ['#f1eee8', '#e6e2da', '#dcd8d0', '#ece5df', '#e9dfd6'],
-	[STYLE.plattenbau]: ['#e2ddd1', '#d7d2c4', '#dcd6ca', '#e6e0d3'],
-	[STYLE.glass]: ['#a9c6d4', '#9cbccc', '#b8d1dc', '#8fb2c4', '#c2d7df'],
-	[STYLE.baroque]: ['#f5ead6', '#f2e2c6', '#f6efe1', '#efdcc0'],
-	[STYLE.green]: ['#f3f1ea', '#ebe8df', '#e9e2d3']
+	// Authentic GDR WBS 70 prefab concrete greys + weathered East German ochre/sage/terracotta ceramic panels.
+	[STYLE.plattenbau]: ['#d5d1c7', '#cbc6bc', '#ded4bf', '#cdd3ca', '#d9c8b8', '#c6c3ba'],
+	// Varied corporate & supertall skyline materials: smoked bronze, corporate slate-blue, champagne stone, silver glass, deep charcoal.
+	[STYLE.glass]: ['#708ca3', '#7f766a', '#b6cbd8', '#cfbfa4', '#55687a', '#8aa5b8', '#968b7c', '#c4d4de'],
+	// Schönbrunn warm butter-ochre & Versailles pale sandstone.
+	[STYLE.baroque]: ['#f3e3c0', '#ecd6a9', '#f6ebd5', '#e7cd9e', '#f1dfba'],
+	// Singapore HDB crisp white, biophilic sage, and warm Oasia terracotta-sand.
+	[STYLE.green]: ['#f4f2ec', '#eae7de', '#deeae2', '#e4d5c6', '#f0ede4']
 };
 const ROOFS: Record<StyleIndex, string[]> = {
 	[STYLE.historic]: ['#d98a68', '#e09a77', '#cf7f5f', '#e4a586', '#d6907a', '#dd9472'],
 	[STYLE.modern]: ['#ebe8e2', '#e1ddd6', '#efe3dc'],
-	[STYLE.plattenbau]: ['#d3cec4', '#dad5cb'],
-	[STYLE.glass]: ['#cdd7dc', '#c3cfd5'],
-	[STYLE.baroque]: ['#8d9aa8', '#97a3b0', '#a2adb8'],
-	[STYLE.green]: ['#a9c48a', '#b4cc93', '#9fbd80']
+	[STYLE.plattenbau]: ['#b8b4aa', '#c2beb4', '#aeaaa1'],
+	[STYLE.glass]: ['#8b9ba6', '#7e8e9a', '#a3b1bc', '#989086'],
+	// French blue-slate Baroque mansard roofs.
+	[STYLE.baroque]: ['#5c6b7c', '#667586', '#536172'],
+	// Lush emerald biophilic green roofs.
+	[STYLE.green]: ['#6ba159', '#5e964e', '#78ae66']
 };
 
 export function wallColor(style: StyleIndex, r: number) {

@@ -13,7 +13,7 @@
 
 {#if chapter && !app.uiHidden}
 	<div
-		class="panel pointer-events-auto flex max-w-xl items-center gap-3 px-3.5 py-2.5"
+		class="panel pointer-events-auto flex w-[min(36rem,calc(100vw-1.5rem))] items-center gap-2.5 px-3 py-2 sm:gap-3 sm:px-3.5 sm:py-2.5"
 		role="region"
 		aria-label="Guided story tour"
 	>

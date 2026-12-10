@@ -105,7 +105,11 @@ const groundMat = (key: string, extra: THREE.MeshStandardMaterialParameters = {}
 export class ContextLayer {
 	readonly group = new THREE.Group();
 
-	constructor(u: Universe, ribbonMaterial: (bias?: number) => THREE.Material) {
+	constructor(
+		u: Universe,
+		ribbonMaterial: (bias?: number, kind?: 'plain' | 'water') => THREE.Material,
+		waterPoolMat?: () => THREE.Material
+	) {
 		const c = u.context;
 		const buildings = buildContextBuildings(u);
 
@@ -118,21 +122,24 @@ export class ContextLayer {
 		green.update(0);
 
 		const pools = c.water.filter((w) => w.poly);
-		const water = new FlatPolys(pools.map((w, i) => ({ ring: toRing(w.poly!), id: `cw${i}` })), 0.038, u.radius, groundMat('water', { polygonOffsetUnits: -4 }));
+		const waterMat = waterPoolMat ? outsideOnly(waterPoolMat(), 'water-pool') : groundMat('water', { polygonOffsetUnits: -4 });
+		const water = new FlatPolys(pools.map((w, i) => ({ ring: toRing(w.poly!), id: `cw${i}` })), 0.038, u.radius, waterMat);
 		const wc = pools.map(() => hex('#8fc6cf'));
 		water.transition(wc, wc, true);
 		water.update(0);
 
-		const lines = (list: { w?: number; pts?: number[] }[], color: RGB, y: number, minW = 0, bias = 3) => {
+		const isClosedLoop = (pts?: number[]) =>
+			!!pts && pts.length >= 6 && Math.hypot(pts[0] - pts[pts.length - 2], pts[1] - pts[pts.length - 1]) < 0.5;
+		const lines = (list: { w?: number; pts?: number[] }[], color: RGB, y: number, minW = 0, bias = 3, kind: 'plain' | 'water' = 'plain') => {
 			const keep = list.filter((l) => l.pts && l.pts.length >= 4);
-			const rib = new Ribbons(keep.map((l) => densify(toRing(l.pts!))), u.radius, ribbonMaterial(bias));
+			const rib = new Ribbons(keep.map((l) => densify(toRing(l.pts!))), u.radius, ribbonMaterial(bias, kind));
 			const t: RibbonTarget[] = keep.map((l) => ({ width: Math.max(l.w ?? 3, minW), color, y }));
 			rib.transition(t, t, true);
 			rib.update(0);
 			return rib.mesh;
 		};
-		const streams = lines(c.water.filter((w) => w.pts), hex('#8fc6cf'), 0.036, 3, 2);
-		const roads = lines(c.roads, hex('#cfccc5'), 0.07, 0, 3);
+		const streams = lines(c.water.filter((w) => w.pts && !isClosedLoop(w.pts)), hex('#8fc6cf'), 0.036, 3, 2, 'water');
+		const roads = lines(c.roads, hex('#c3c0ba'), 0.07, 0, 3);
 		const trams = lines(c.trams.map((pts) => ({ w: 2.8, pts })), hex('#d3cbbd'), 0.085, 0, 4);
 
 		// Street trees, for texture.

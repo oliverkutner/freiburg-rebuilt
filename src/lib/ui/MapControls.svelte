@@ -22,7 +22,7 @@
 		{#if i === 2 || i === 4}
 			<span class="mx-1.5 my-0.5 h-px bg-(--ui-border)" aria-hidden="true"></span>
 		{/if}
-		<Tooltip delay={250}>
+		<Tooltip delay={250} container={app.popupRoot}>
 			<TooltipTrigger
 				class="focus-ring flex size-8 items-center justify-center rounded-lg border-0 bg-transparent text-(--ui-foreground) shadow-none hover:bg-(--ui-muted)"
 				aria-label={a.label}

@@ -42,10 +42,16 @@
 	$effect(() => world.rig.attach(renderer.domElement));
 	$effect(() => world.setSize($size.width, $size.height));
 
-	$effect(() => world.setSystem(app.current.state));
+	$effect(() => {
+		world.setSystem(app.current.state);
+		app.activeSights = world.getActiveSights();
+		app.syncSound();
+	});
 	$effect(() => world.setCompareState(app.compareState.state));
 	$effect(() => world.setCompare(app.compare ? app.split : null));
 	$effect(() => world.setLighting(app.lighting));
+	$effect(() => world.setWeather(app.weather));
+	$effect(() => world.setLens(app.lens));
 	$effect(() => world.setTimeSweep(app.timeSweep));
 	$effect(() => world.setFog(app.fog));
 	$effect(() => world.setQuality(app.hq));
