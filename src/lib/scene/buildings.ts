@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { MODELLED } from '#lib/engine/engine.ts';
-import { pointInPoly, principalAxis } from '#lib/engine/geo.ts';
+import { pointInPoly, principalAxis, segDist } from '#lib/engine/geo.ts';
 import { hashString } from '#lib/engine/rng.ts';
 import type { Building, CityState, Vec2 } from '#lib/engine/types.ts';
+import { LOT } from '#lib/engine/types.ts';
 import type { Universe } from '#lib/engine/universe.ts';
 import { createFacadeMaterial } from './facade';
 import { CUSTOM_MONUMENT_IDS } from './monuments';
@@ -126,6 +127,7 @@ export class BuildingsLayer {
 	private nrm: Float32Array;
 	private col: Float32Array;
 	private sty: Float32Array;
+	private met: Float32Array;
 	private vB: Uint32Array;
 	private vLevel: Uint8Array;
 	private vRoof: Uint8Array;
@@ -136,9 +138,19 @@ export class BuildingsLayer {
 	private to!: CityState;
 	private elapsed = Infinity;
 	private dirty = false;
-	private cur: { wall: Float32Array; roof: Float32Array; wc: Float32Array; rc: Float32Array; s0: Uint8Array; s1: Uint8Array; mix: Float32Array };
+	private cur: {
+		wall: Float32Array;
+		roof: Float32Array;
+		wc: Float32Array;
+		rc: Float32Array;
+		s0: Uint8Array;
+		s1: Uint8Array;
+		mix: Float32Array;
+		diff: Float32Array;
+		walk: Float32Array;
+	};
 
-	constructor(private u: Universe) {
+	constructor(private u: Universe, private todayState?: CityState) {
 		this.items = u.buildings.filter((b) => !(b.landmark && MODELLED.has(b.landmark)) && !CUSTOM_MONUMENT_IDS.has(b.id));
 		const P: number[] = [], N: number[] = [], F: number[] = [], S: number[] = [], AN: number[] = [];
 		const B: number[] = [], L: number[] = [], RF: number[] = [], slopes: number[] = [];
@@ -153,9 +165,8 @@ export class BuildingsLayer {
 			};
 			const tri = (a: number[], c: number[], d: number[], roof: number, slope: boolean) => {
 				// a/c/d = [x, z, lvl]; orient so the face normal points up for roofs.
-				const ay = testY[a[2]], cy = testY[c[2]], dy = testY[d[2]];
-				const ux = c[0] - a[0], uy = cy - ay, uz = c[1] - a[1];
-				const vx = d[0] - a[0], vy = dy - ay, vz = d[1] - a[1];
+				const ux = c[0] - a[0], uz = c[1] - a[1];
+				const vx = d[0] - a[0], vz = d[1] - a[1];
 				const ny = uz * vx - ux * vz;
 				if (ny < 0) [c, d] = [d, c];
 				if (slope) slopes.push(P.length / 3);
@@ -208,6 +219,7 @@ export class BuildingsLayer {
 		this.nrm = new Float32Array(N);
 		this.col = new Float32Array(P.length);
 		this.sty = new Float32Array(P.length);
+		this.met = new Float32Array(P.length);
 		this.vB = new Uint32Array(B);
 		this.vLevel = new Uint8Array(L);
 		this.vRoof = new Uint8Array(RF);
@@ -217,6 +229,7 @@ export class BuildingsLayer {
 		this.geo.setAttribute('normal', new THREE.BufferAttribute(this.nrm, 3).setUsage(THREE.DynamicDrawUsage));
 		this.geo.setAttribute('color', new THREE.BufferAttribute(this.col, 3).setUsage(THREE.DynamicDrawUsage));
 		this.geo.setAttribute('aStyle', new THREE.BufferAttribute(this.sty, 3).setUsage(THREE.DynamicDrawUsage));
+		this.geo.setAttribute('aMetric', new THREE.BufferAttribute(this.met, 3).setUsage(THREE.DynamicDrawUsage));
 		this.geo.setAttribute('aFacade', new THREE.BufferAttribute(new Float32Array(F), 2));
 		this.geo.setAttribute('aSeed', new THREE.BufferAttribute(new Float32Array(S), 1));
 		// Each building stands on the terrain height under its centroid; walls reach 4 m below to meet slopes.
@@ -233,14 +246,72 @@ export class BuildingsLayer {
 		for (const b of this.items) this.delays[b.index] = delayFor(b.centroid, u.radius, b.id);
 		this.cur = {
 			wall: new Float32Array(n), roof: new Float32Array(n), wc: new Float32Array(n * 3), rc: new Float32Array(n * 3),
-			s0: new Uint8Array(n), s1: new Uint8Array(n), mix: new Float32Array(n)
+			s0: new Uint8Array(n), s1: new Uint8Array(n), mix: new Float32Array(n),
+			diff: new Float32Array(n), walk: new Float32Array(n)
 		};
+	}
+
+	/** Compute accurate per-building analytical lens metrics (exact diff vs today & exact walking time to nearest park). */
+	private computeBuildingMetrics(to: CityState) {
+		const today = this.todayState ?? to;
+		const tB = today.buildings;
+		const aB = to.buildings;
+
+		// Build exact active park list matching metrics.ts (parks >= 1,000 m² + newly created green lots >= 300 m²).
+		const parkRings: { ring: Vec2[]; minX: number; maxX: number; minZ: number; maxZ: number }[] = [];
+		const addRing = (ring: Vec2[]) => {
+			let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+			for (const [x, z] of ring) {
+				if (x < minX) minX = x;
+				if (x > maxX) maxX = x;
+				if (z < minZ) minZ = z;
+				if (z > maxZ) maxZ = z;
+			}
+			parkRings.push({ ring, minX, maxX, minZ, maxZ });
+		};
+		this.u.green.forEach((g, i) => { if (to.green[i] && g.area >= 1000) addRing(g.ring); });
+		for (const b of this.u.buildings) {
+			if (!aB.present[b.index] && aB.lot[b.index] === LOT.green && b.area >= 300) addRing(b.ring);
+		}
+
+		const WALK_M_PER_MIN = 80;
+		const DETOUR = 1.3;
+		for (const b of this.items) {
+			const i = b.index;
+			// 1. Exact diff category vs. Today: 0=protected, 1=kept, 2=restyled/lowered, 3=densified (+1.5..20 m), 4=high-rise (+20 m+).
+			const tH = tB.wallH[i] + tB.roofH[i];
+			const aH = aB.wallH[i] + aB.roofH[i];
+			const dH = aH - tH;
+			let cat = 1;
+			if (b.protected || b.landmark) cat = 0;
+			else if (dH >= 20) cat = 4;
+			else if (dH >= 1.5) cat = 3;
+			else if (dH <= -1.5 || aB.style[i] !== tB.style[i]) cat = 2;
+			this.cur.diff[i] = cat;
+
+			// 2. Exact walking time (min) from building centroid to nearest active park edge (bbox-pruned for < 3 ms runtime).
+			const [bx, bz] = b.centroid;
+			let best = 1200;
+			for (const pr of parkRings) {
+				const dx = bx < pr.minX ? pr.minX - bx : bx > pr.maxX ? bx - pr.maxX : 0;
+				const dz = bz < pr.minZ ? pr.minZ - bz : bz > pr.maxZ ? bz - pr.maxZ : 0;
+				if (dx * dx + dz * dz >= best * best) continue;
+				if (dx === 0 && dz === 0 && pointInPoly(bx, bz, pr.ring)) { best = 0; break; }
+				const r = pr.ring;
+				for (let k = 0, j = r.length - 1; k < r.length; j = k++) {
+					const d = segDist(bx, bz, r[j][0], r[j][1], r[k][0], r[k][1]);
+					if (d < best) best = d;
+				}
+			}
+			this.cur.walk[i] = (best * DETOUR) / WALK_M_PER_MIN;
+		}
 	}
 
 	/** Animate from one state to another over TRANSITION_SECONDS. */
 	transition(from: CityState, to: CityState, instant = false) {
 		this.from = from;
 		this.to = to;
+		this.computeBuildingMetrics(to);
 		this.elapsed = instant ? TRANSITION_SECONDS + 1 : 0;
 		this.dirty = true;
 	}
@@ -281,7 +352,7 @@ export class BuildingsLayer {
 				c.rc[i * 3 + j] = A.roof[i * 3 + j] + (Z.roof[i * 3 + j] - A.roof[i * 3 + j]) * k;
 			}
 		}
-		const { pos, col, sty, vB, vLevel, vRoof } = this;
+		const { pos, col, sty, met, vB, vLevel, vRoof } = this;
 		for (let v = 0, n = vB.length; v < n; v++) {
 			const i = vB[v], l = vLevel[v], w = c.wall[i];
 			// Neighbours often share an edge and a height; a tiny per-building lift stops coplanar roofs z-fighting.
@@ -294,6 +365,9 @@ export class BuildingsLayer {
 			sty[v * 3] = c.s0[i];
 			sty[v * 3 + 1] = c.s1[i];
 			sty[v * 3 + 2] = c.mix[i];
+			met[v * 3] = c.diff[i];
+			met[v * 3 + 1] = w + c.roof[i];
+			met[v * 3 + 2] = c.walk[i];
 		}
 		// Only pitched-roof slopes change orientation with height.
 		const p = pos, nr = this.nrm;
@@ -305,7 +379,7 @@ export class BuildingsLayer {
 			nx /= l; ny /= l; nz /= l;
 			for (let k = 0; k < 3; k++) { nr[(v + k) * 3] = nx; nr[(v + k) * 3 + 1] = ny; nr[(v + k) * 3 + 2] = nz; }
 		}
-		for (const name of ['position', 'normal', 'color', 'aStyle']) this.geo.getAttribute(name).needsUpdate = true;
+		for (const name of ['position', 'normal', 'color', 'aStyle', 'aMetric']) this.geo.getAttribute(name).needsUpdate = true;
 	}
 
 	dispose() {

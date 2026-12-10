@@ -1,8 +1,7 @@
 import * as THREE from 'three';
-import { pointInPoly } from '#lib/engine/geo.ts';
 import { hex } from '#lib/engine/palette.ts';
-import type { CityState, Fate } from '#lib/engine/types.ts';
-import { LOT, STYLE, SURFACE } from '#lib/engine/types.ts';
+import type { CityState } from '#lib/engine/types.ts';
+import { LOT, SURFACE } from '#lib/engine/types.ts';
 import type { Universe } from '#lib/engine/universe.ts';
 import { Agents } from './agents';
 import { SystemArchitecture, type UniqueSight } from './architecture';
@@ -21,41 +20,7 @@ import { Landmarks } from './landmarks';
 import { LIGHTING, sweepLighting, type LightingId, type LightingPreset } from './lighting';
 import { LAYER_CURRENT, LAYER_TODAY, Pipeline } from './pipeline';
 import { createPropKinds, lampHeadMaterial } from './props';
-import { WeatherSystem, weatherUniforms, type WeatherId } from './weather';
-
-export interface PickedSite {
-	id: string;
-	name: string;
-	subtitle: string;
-	x: number;
-	z: number;
-	historic: boolean;
-	protectedSite: boolean;
-	status: 'kept' | 'rebuilt' | 'demolished' | 'place' | 'sight';
-	todayHeight: number | null;
-	activeHeight: number | null;
-	todayStyle: string | null;
-	activeStyle: string | null;
-	lotAfter: string | null;
-	landmarkFate: Fate | null;
-	sight?: UniqueSight;
-}
-
-const STYLE_LABELS: Record<number, string> = {
-	[STYLE.historic]: 'Historic Altstadt',
-	[STYLE.modern]: 'Modern infill',
-	[STYLE.plattenbau]: 'Plattenbau slab',
-	[STYLE.glass]: 'Glass high-rise',
-	[STYLE.baroque]: 'Baroque monumental',
-	[STYLE.green]: 'Green timber / terrace'
-};
-
-const LOT_LABELS: Record<number, string> = {
-	[LOT.none]: 'Open ground',
-	[LOT.green]: 'Converted to park',
-	[LOT.plaza]: 'Cleared for plaza / axis',
-	[LOT.parking]: 'Converted to surface parking'
-};
+import { WeatherSystem, weatherUniforms, type SeasonId, type WeatherId } from './weather';
 
 type RGB = [number, number, number];
 const C = {
@@ -116,12 +81,11 @@ function ribbonMaterial(kind: 'plain' | 'tram' | 'dash' | 'water', bias = 3) {
 				? `if (fract(vAlong.x / 9.0) > 0.5) discard;`
 				: kind === 'water'
 					? WATER_SHIMMER_GLSL
-					: `if (uRain > 0.5) diffuseColor.rgb *= 0.84;
-					if (uSnow > 0.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.84, 0.88, 0.93), 0.35);
-					if (uLens >= 1.5) {
-						float greenness = diffuseColor.g - max(diffuseColor.r, diffuseColor.b);
-						vec3 roadHeat = greenness > 0.02 ? vec3(0.18, 0.60, 0.44) : vec3(0.86, 0.30, 0.16);
-						diffuseColor.rgb = mix(diffuseColor.rgb * 0.3, roadHeat, 0.78);
+					: `if (uRain > 0.5) diffuseColor.rgb *= 0.80;
+					if (uSnow > 0.05) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.84, 0.88, 0.93), uSnow * 0.42);
+					if (uLens > 0.5) {
+						float lum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+						diffuseColor.rgb = mix(diffuseColor.rgb, vec3(lum * 0.92), 0.55);
 					}`;
 	m.onBeforeCompile = (s) => {
 		s.uniforms.uTime = sharedUniforms.uTime;
@@ -143,17 +107,86 @@ function ribbonMaterial(kind: 'plain' | 'tram' | 'dash' | 'water', bias = 3) {
 					normal = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
 				#endif`
 			)
-			.replace('#include <color_fragment>', `#include <color_fragment>\n${pattern}`);
+			.replace('#include <color_fragment>', `#include <color_fragment>\n${pattern}`)
+			.replace(
+				'#include <roughnessmap_fragment>',
+				kind === 'plain'
+					? `#include <roughnessmap_fragment>
+					roughnessFactor = mix(roughnessFactor, 0.24, uRain);`
+					: '#include <roughnessmap_fragment>'
+			);
 	};
-	m.customProgramCacheKey = () => `ribbon-v3-${kind}`;
+	m.customProgramCacheKey = () => `ribbon-v4-${kind}`;
 	return m;
 }
 
-function bias(mesh: THREE.Mesh, k: number) {
-	const m = mesh.material as THREE.Material;
-	m.polygonOffset = true;
-	m.polygonOffsetFactor = -k;
-	m.polygonOffsetUnits = -k * 2;
+/** Seasonal + weather + accurate data-lens material for terrain base, parks, demolished lots, and plazas. */
+function seasonalGroundMat(role: 'base' | 'parks' | 'lots' | 'plazas', bias = 0) {
+	const m = new THREE.MeshStandardMaterial({
+		color: role === 'base' ? '#e6e1d6' : '#ffffff',
+		vertexColors: role !== 'base',
+		roughness: role === 'plazas' ? 0.92 : 1.0,
+		side: role === 'base' ? THREE.FrontSide : THREE.DoubleSide,
+		polygonOffset: bias > 0,
+		polygonOffsetFactor: -bias,
+		polygonOffsetUnits: -bias * 2
+	});
+	const colorPatch =
+		role === 'base'
+			? `if (uSeason < 0.5) diffuseColor.rgb *= vec3(1.01, 1.02, 0.99);
+				else if (uSeason > 1.5 && uSeason < 2.5) diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.02, 0.98, 0.92), 0.35);
+				else if (uSeason > 2.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.84, 0.87, 0.92), 0.28);
+				if (uRain > 0.5) diffuseColor.rgb *= 0.90;
+				if (uSnow > 0.05) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.90, 0.95), uSnow * 0.70);
+				if (uLens > 0.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.79, 0.76), 0.45);`
+			: role === 'parks'
+				? `float isGreen = step(0.012, diffuseColor.g - max(diffuseColor.r, diffuseColor.b));
+				if (isGreen > 0.5) {
+					if (uSeason < 0.5) diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.95, 1.12, 0.88), 0.50);
+					else if (uSeason > 1.5 && uSeason < 2.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.50, 0.43, 0.21), 0.50);
+					else if (uSeason > 2.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.40, 0.45, 0.37), 0.60);
+				}
+				if (uRain > 0.5) diffuseColor.rgb *= 0.84;
+				if (uSnow > 0.05) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.90, 0.95), uSnow * 0.76);
+				if (uLens >= 2.5 && isGreen > 0.5) diffuseColor.rgb = vec3(0.11, 0.56, 0.34);
+				else if (uLens > 0.5 && isGreen < 0.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.76, 0.75, 0.72), 0.55);`
+				: role === 'lots'
+					? `float isGreenLot = step(0.012, diffuseColor.g - max(diffuseColor.r, diffuseColor.b));
+					float isParking = step(diffuseColor.r, 0.62) * (1.0 - isGreenLot);
+					if (isGreenLot > 0.5) {
+						if (uSeason < 0.5) diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.95, 1.12, 0.88), 0.50);
+						else if (uSeason > 1.5 && uSeason < 2.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.50, 0.43, 0.21), 0.50);
+						else if (uSeason > 2.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.40, 0.45, 0.37), 0.60);
+					}
+					if (uRain > 0.5) diffuseColor.rgb *= 0.84;
+					if (uSnow > 0.05) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.85, 0.89, 0.94), uSnow * 0.65);
+					if (uLens > 0.5 && uLens < 1.5) {
+						// In Change vs. Today lens, demolished lots clearly show what replaced the cleared building!
+						diffuseColor.rgb = isGreenLot > 0.5 ? vec3(0.16, 0.62, 0.40) : isParking > 0.5 ? vec3(0.28, 0.30, 0.34) : vec3(0.82, 0.72, 0.44);
+					} else if (uLens >= 2.5) {
+						diffuseColor.rgb = isGreenLot > 0.5 ? vec3(0.11, 0.56, 0.34) : vec3(0.76, 0.75, 0.72);
+					}`
+					: `if (uRain > 0.5) diffuseColor.rgb *= 0.84;
+					if (uSnow > 0.05) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.84, 0.88, 0.93), uSnow * 0.45);
+					if (uLens > 0.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.78, 0.74), 0.45);`;
+	m.onBeforeCompile = (s) => {
+		s.uniforms.uSeason = weatherUniforms.uSeason;
+		s.uniforms.uSnow = weatherUniforms.uSnow;
+		s.uniforms.uRain = weatherUniforms.uRain;
+		s.uniforms.uLens = sharedUniforms.uLens;
+		s.fragmentShader = s.fragmentShader
+			.replace('#include <common>', '#include <common>\nuniform float uSeason;\nuniform float uSnow;\nuniform float uRain;\nuniform float uLens;')
+			.replace('#include <color_fragment>', `#include <color_fragment>\n${colorPatch}`)
+			.replace(
+				'#include <roughnessmap_fragment>',
+				role === 'plazas'
+					? `#include <roughnessmap_fragment>
+					roughnessFactor = mix(roughnessFactor, 0.28, uRain);`
+					: '#include <roughnessmap_fragment>'
+			);
+	};
+	m.customProgramCacheKey = () => `ground-seasonal-v1-${role}`;
+	return m;
 }
 
 /** Everything whose look depends on a CityState, on one render layer. */
@@ -175,14 +208,14 @@ class CityLayer {
 	private accent = '#e2573a';
 	private areaIdx: number[];
 
-	constructor(private u: Universe, layer: number, terrain: Terrain) {
+	constructor(private u: Universe, layer: number, terrain: Terrain, todayState: CityState) {
 		const R = u.radius;
-		this.buildings = new BuildingsLayer(u);
-		this.lots = new FlatPolys(u.buildings.map((b) => ({ ring: b.ring, holes: b.holes, id: b.id })), 0.03, R);
-		this.parks = new FlatPolys(u.green.map((g, i) => ({ ring: g.ring, id: g.id, y: greenY(g.kind, i) })), 0.02, R);
+		this.buildings = new BuildingsLayer(u, todayState);
+		this.lots = new FlatPolys(u.buildings.map((b) => ({ ring: b.ring, holes: b.holes, id: b.id })), 0.03, R, seasonalGroundMat('lots', 2));
+		this.parks = new FlatPolys(u.green.map((g, i) => ({ ring: g.ring, id: g.id, y: greenY(g.kind, i) })), 0.02, R, seasonalGroundMat('parks', 1));
 		const areaRoads = u.roads.filter((r) => r.pts.length > 3 && isClosed(r.pts) && r.pedestrian);
 		this.areaIdx = areaRoads.map((r) => r.index);
-		this.plazas = new FlatPolys(areaRoads.map((r) => ({ ring: r.pts.slice(0, -1), id: r.id })), 0.052, R);
+		this.plazas = new FlatPolys(areaRoads.map((r) => ({ ring: r.pts.slice(0, -1), id: r.id })), 0.052, R, seasonalGroundMat('plazas', 2));
 		const lines = u.roads.map((r) => densify(r.pts)), ids = u.roads.map((r) => r.id);
 		// Subdivide road & kerb ribbons across width (4 strips) so widened highways drape smoothly over hills.
 		this.kerbs = new Ribbons(lines, R, ribbonMaterial('plain', 2), ids, 4);
@@ -192,9 +225,6 @@ class CityLayer {
 		const stationPos = stationPlace ? ([stationPlace.x, stationPlace.z] as [number, number]) : null;
 		const bridgeLift = (x: number, z: number) => stadtbahnBridgeLift(x, z, stationPos, terrain);
 		this.trams = new Ribbons(u.trams.map((t) => densify(t, 4)), R, ribbonMaterial('tram', 4), undefined, 1, bridgeLift);
-		bias(this.parks.mesh, 1);
-		bias(this.lots.mesh, 2);
-		bias(this.plazas.mesh, 2);
 		this.props = createPropKinds(R, () => this.accent);
 		this.landmarks = new Landmarks(u);
 		// Landmarks are rigid models: stand each on the ground under its origin.
@@ -354,7 +384,7 @@ export class World {
 		for (const l of [this.hemi, this.sun, this.muensterGlow]) l.layers.enableAll();
 		this.scene.add(this.hemi, this.sun, this.sun.target, this.muensterGlow);
 
-		const ground = this.terrain.createMesh(new THREE.MeshStandardMaterial({ color: '#e6e1d6', roughness: 1 }));
+		const ground = this.terrain.createMesh(seasonalGroundMat('base'));
 		// Rivers/canals sit below road bridges (y 0.036, bias 2); Bächle sit on top of Altstadt paving (y 0.092, bias 5).
 		// Skip polyline outlines that duplicate filled water area polygons (prevents 3 m perimeter rings & V-notches on fountains/ponds).
 		const waterAreaIds = new Set(u.water.filter((w) => w.ring).map((w) => w.id));
@@ -396,7 +426,7 @@ export class World {
 		this.weather.group.traverse((o) => o.layers.enableAll());
 		this.scene.add(ground, statics, this.schlossberg.group, this.trains.group, monuments, this.weather.group);
 
-		this.current = new CityLayer(u, LAYER_CURRENT, this.terrain);
+		this.current = new CityLayer(u, LAYER_CURRENT, this.terrain, this.todayState);
 		this.scene.add(this.current.group);
 		this.pipeline = new Pipeline(renderer, this.scene, this.rig.camera, this.sun);
 		// Start on the whole island.
@@ -480,7 +510,7 @@ export class World {
 	setCompare(split: number | null) {
 		this.split = split;
 		if (split != null && !this.today) {
-			this.today = new CityLayer(this.u, LAYER_TODAY, this.terrain);
+			this.today = new CityLayer(this.u, LAYER_TODAY, this.terrain, this.todayState);
 			this.today.setState(this.todayState, true);
 			this.scene.add(this.today.group);
 		}
@@ -555,16 +585,24 @@ export class World {
 		this.weather.setWeather(mode);
 	}
 
+	setSeason(season: SeasonId) {
+		this.weather.setSeason(season);
+	}
+
 	setLens(lens: DataLens) {
-		sharedUniforms.uLens.value = lens === 'height' ? 1 : lens === 'heat' ? 2 : 0;
+		sharedUniforms.uLens.value = lens === 'diff' ? 1 : lens === 'height' ? 2 : lens === 'parks' ? 3 : 0;
 	}
 
 	getActiveSights(): UniqueSight[] {
 		return this.current.architecture.activeSights;
 	}
 
-	/** Pick the unique sight, building, or landmark under screen coordinates (clientX, clientY). */
-	pickAt(clientX: number, clientY: number, el: HTMLElement, todayState: CityState, activeState: CityState): PickedSite | null {
+	/**
+	 * Hit-test the active system's signature sights (towers, palaces, skybridges…) under a screen point.
+	 * Ordinary buildings are intentionally not pickable: their "today vs. system" card repeated the
+	 * same numbers for most of the city and added noise rather than insight.
+	 */
+	pickSightAt(clientX: number, clientY: number, el: HTMLElement): UniqueSight | null {
 		const rect = el.getBoundingClientRect();
 		const ndc = new THREE.Vector2(
 			((clientX - rect.left) / rect.width) * 2 - 1,
@@ -575,133 +613,22 @@ export class World {
 		const rd = this.raycaster.ray.direction;
 		if (Math.abs(rd.y) < 1e-4) return null;
 
-		// 1. Check active system's unique architectural sights first (Fernsehturm, Stalinkas, 350m Y-spire, skybridges, etc.)!
-		let bestSightT = Infinity;
-		let bestSight: UniqueSight | null = null;
+		let bestT = Infinity;
+		let best: UniqueSight | null = null;
 		for (const s of this.current.architecture.activeSights) {
 			const gy = this.terrain.heightAt(s.x, s.z);
 			for (const frac of [0.85, 0.5, 0.15]) {
 				const t = (gy + s.height * frac - ro.y) / rd.y;
-				if (t <= 0 || t >= bestSightT) continue;
+				if (t <= 0 || t >= bestT) continue;
 				const hx = ro.x + rd.x * t, hz = ro.z + rd.z * t;
 				if (Math.hypot(hx - s.x, hz - s.z) <= s.radius) {
-					bestSightT = t;
-					bestSight = s;
-					break;
-				}
-			}
-		}
-		if (bestSight) {
-			return {
-				id: bestSight.id,
-				name: bestSight.name,
-				subtitle: bestSight.typology,
-				x: bestSight.x,
-				z: bestSight.z,
-				historic: false,
-				protectedSite: false,
-				status: 'sight',
-				todayHeight: null,
-				activeHeight: Math.round(bestSight.height),
-				todayStyle: null,
-				activeStyle: bestSight.precedent,
-				lotAfter: null,
-				landmarkFate: null,
-				sight: bestSight
-			};
-		}
-
-		let bestT = Infinity;
-		let bestB: (typeof this.u.buildings)[number] | null = null;
-		const aB = activeState.buildings;
-		const tB = todayState.buildings;
-
-		for (const b of this.u.buildings) {
-			const h = aB.present[b.index] ? aB.wallH[b.index] + aB.roofH[b.index] : tB.present[b.index] ? 2 : 0;
-			if (h <= 0) continue;
-			const [bx, bz] = b.centroid;
-			const gy = this.terrain.heightAt(bx, bz);
-			// Check ray at roof top, mid-height, and base against exact 2D polygon footprint.
-			const levels = aB.present[b.index] ? [gy + h, gy + h * 0.55, gy + 0.5] : [gy + 0.3];
-			for (const yPlane of levels) {
-				const t = (yPlane - ro.y) / rd.y;
-				if (t <= 0 || t >= bestT) continue;
-				const hx = ro.x + rd.x * t;
-				const hz = ro.z + rd.z * t;
-				const rad = Math.sqrt(b.area) * 1.4 + 8;
-				if (Math.abs(hx - bx) > rad || Math.abs(hz - bz) > rad) continue;
-				if (pointInPoly(hx, hz, b.ring)) {
 					bestT = t;
-					bestB = b;
+					best = s;
 					break;
 				}
 			}
 		}
-
-		if (bestB) {
-			const i = bestB.index;
-			const present = !!aB.present[i];
-			const th = Math.round(tB.wallH[i] + tB.roofH[i]);
-			const ah = present ? Math.round(aB.wallH[i] + aB.roofH[i]) : 0;
-			const rebuilt = present && (aB.style[i] !== tB.style[i] || Math.abs(ah - th) >= 2);
-			const status: PickedSite['status'] = !present ? 'demolished' : rebuilt ? 'rebuilt' : 'kept';
-			const lmFate = bestB.landmark ? activeState.landmarks[bestB.landmark] : null;
-			const kindLabel = bestB.type && bestB.type !== 'yes' ? bestB.type.replace(/_/g, ' ') : 'building';
-			return {
-				id: bestB.id,
-				name: bestB.name || (bestB.historic ? `Historic ${kindLabel}` : `Freiburg ${kindLabel}`),
-				subtitle: bestB.protected
-					? 'Protected memorial / synagogue'
-					: bestB.landmark
-						? 'Tracked Altstadt landmark'
-						: bestB.historic
-							? 'Historic Altstadt building'
-							: `${Math.round(bestB.area).toLocaleString()} m² footprint`,
-				x: bestB.centroid[0],
-				z: bestB.centroid[1],
-				historic: bestB.historic,
-				protectedSite: bestB.protected,
-				status,
-				todayHeight: th,
-				activeHeight: present ? ah : null,
-				todayStyle: STYLE_LABELS[tB.style[i]] ?? 'Historic',
-				activeStyle: present ? (STYLE_LABELS[aB.style[i]] ?? 'Modern') : null,
-				lotAfter: present ? null : (LOT_LABELS[aB.lot[i]] ?? 'Cleared lot'),
-				landmarkFate: lmFate
-			};
-		}
-
-		// Fallback: check named landmarks & places (parks, bridges, Schlossbergturm, Kanonenplatz).
-		const gT = (this.rig.pose.target[1] - ro.y) / rd.y;
-		if (gT > 0) {
-			const gx = ro.x + rd.x * gT;
-			const gz = ro.z + rd.z * gT;
-			let bestPlace: (typeof this.u.places)[number] | null = null;
-			let bestDist = 42;
-			for (const p of this.u.places) {
-				const d = Math.hypot(p.x - gx, p.z - gz);
-				if (d < bestDist) { bestDist = d; bestPlace = p; }
-			}
-			if (bestPlace) {
-				return {
-					id: `place:${bestPlace.name}`,
-					name: bestPlace.name,
-					subtitle: `Freiburg ${bestPlace.kind}`,
-					x: bestPlace.x,
-					z: bestPlace.z,
-					historic: bestPlace.kind === 'landmark',
-					protectedSite: false,
-					status: 'place',
-					todayHeight: null,
-					activeHeight: null,
-					todayStyle: null,
-					activeStyle: null,
-					lotAfter: null,
-					landmarkFate: null
-				};
-			}
-		}
-		return null;
+		return best;
 	}
 
 	getCanvas(): HTMLCanvasElement {

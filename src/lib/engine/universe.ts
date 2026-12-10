@@ -199,7 +199,7 @@ export function buildUniverse(city: CityJSON): Universe {
 	buildings.push(slot(i++, 'feature/mega-podium', podium, 'megaproject', STYLE.glass, 22));
 	buildings.push(slot(i++, 'feature/mega-tower', mega, 'megaproject', STYLE.glass, 330));
 	buildings.push(slot(i++, 'feature/tribune-w', tribune(1), 'parade-boulevard', STYLE.plattenbau, 7));
-	buildings.push(slot(i++, 'feature/tribune-e', tribune(-1), 'parade-boulevard', STYLE.plattenbau, 7));
+	buildings.push(slot(i, 'feature/tribune-e', tribune(-1), 'parade-boulevard', STYLE.plattenbau, 7));
 
 	const buildingGrid = new Map<number, number[]>();
 	for (const b of buildings) {
@@ -213,6 +213,8 @@ export function buildUniverse(city: CityJSON): Universe {
 				l.push(b.index);
 			}
 	}
+
+	linkOverlaps(buildings, buildingGrid);
 
 	const explored = toRing(city.explored);
 	return {
@@ -243,4 +245,48 @@ export function buildUniverse(city: CityJSON): Universe {
 		places: city.places,
 		context: city.context
 	};
+}
+
+/** Share of `a`'s footprint (sampled on a 1.5 m grid) that also lies inside `b`. */
+function coverage(a: Building, b: Building) {
+	let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+	for (const [x, z] of a.ring) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+	let tot = 0, hit = 0;
+	for (let x = x0 + 0.75; x < x1; x += 1.5)
+		for (let z = z0 + 0.75; z < z1; z += 1.5)
+			if (pointInPoly(x, z, a.ring)) {
+				tot++;
+				if (pointInPoly(x, z, b.ring)) hit++;
+			}
+	return tot ? hit / tot : 0;
+}
+
+/**
+ * Find footprints that physically overlap, so the engine can keep them consistent: OSM sometimes maps a
+ * building:part inside its parent, and generated feature buildings (parade tribunes, palace wings, the
+ * megaproject podium) are laid over existing houses. Left alone, each copy got its own fate and the
+ * meshes intersected (a kept gabled house poking through a new slab).
+ */
+function linkOverlaps(buildings: Building[], grid: Map<number, number[]>) {
+	const seen = new Set<number>();
+	for (const a of buildings) {
+		seen.clear();
+		let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+		for (const [x, z] of a.ring) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+		for (let ix = Math.floor(x0 / GRID); ix <= Math.floor(x1 / GRID); ix++)
+			for (let iz = Math.floor(z0 / GRID); iz <= Math.floor(z1 / GRID); iz++)
+				for (const j of grid.get(gridKey(ix, iz)) ?? []) seen.add(j);
+		for (const j of seen) {
+			const b = buildings[j];
+			if (b === a || a.feature) continue;
+			// Cheap reject: neighbours that only share a party wall have no vertex strictly inside the other.
+			if (!a.ring.some(([x, z]) => pointInPoly(x, z, b.ring)) && !pointInPoly(a.centroid[0], a.centroid[1], b.ring)) continue;
+			const c = coverage(a, b);
+			if (b.feature) {
+				if (c >= 0.2) (a.underFeatures ??= []).push(b.index);
+			} else if (b.area > a.area && c >= 0.5 && (a.nestedIn === undefined || buildings[a.nestedIn].area > b.area)) {
+				a.nestedIn = b.index; // smallest enclosing parent wins
+			}
+		}
+	}
 }

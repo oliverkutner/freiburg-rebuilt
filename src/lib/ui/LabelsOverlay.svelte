@@ -1,5 +1,5 @@
 <script lang="ts">
-	import * as THREE from 'three';
+	import type { OrthographicCamera } from 'three';
 	import { pointInPoly, segDist } from '#lib/engine/geo.ts';
 	import type { Terrain } from '#lib/scene/terrain.ts';
 	import { getApp } from '#lib/state/app.svelte.ts';
@@ -48,9 +48,21 @@
 	});
 
 	let els: (HTMLButtonElement | undefined)[] = [];
-	const v = new THREE.Vector3();
+	// Vector3.project() by hand (view then projection matrix, perspective divide) so this always-mounted
+	// overlay doesn't import three.js at runtime.
+	const v = { x: 0, y: 0, z: 0 };
+	function projectPoint(camera: OrthographicCamera, x: number, y: number, z: number) {
+		const m = camera.matrixWorldInverse.elements, p = camera.projectionMatrix.elements;
+		const vx = m[0] * x + m[4] * y + m[8] * z + m[12];
+		const vy = m[1] * x + m[5] * y + m[9] * z + m[13];
+		const vz = m[2] * x + m[6] * y + m[10] * z + m[14];
+		const w = p[3] * vx + p[7] * vy + p[11] * vz + p[15] || 1;
+		v.x = (p[0] * vx + p[4] * vy + p[8] * vz + p[12]) / w;
+		v.y = (p[1] * vx + p[5] * vy + p[9] * vz + p[13]) / w;
+		v.z = (p[2] * vx + p[6] * vy + p[10] * vz + p[14]) / w;
+	}
 
-	function project(camera: THREE.OrthographicCamera, terrain: Terrain, width: number, height: number) {
+	function project(camera: OrthographicCamera, terrain: Terrain, width: number, height: number) {
 		const show = app.labels && !app.uiHidden;
 		for (let i = 0; i < items.length; i++) {
 			const el = els[i];
@@ -61,7 +73,7 @@
 				el.style.pointerEvents = 'none';
 				continue;
 			}
-			v.set(p.x, terrain.heightAt(p.x, p.z) + p.offset, p.z).project(camera);
+			projectPoint(camera, p.x, terrain.heightAt(p.x, p.z) + p.offset, p.z);
 			if (v.z < -1 || v.z > 1 || Math.abs(v.x) > 1.02 || Math.abs(v.y) > 1.02) {
 				el.style.opacity = '0';
 				el.style.pointerEvents = 'none';

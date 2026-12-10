@@ -772,7 +772,7 @@ export class Landmarks {
 
 	constructor(u: Universe) {
 		const L = u.landmarks;
-		const at = (id: LandmarkId, fb: Vec2): Vec2 => (L[id] ? [L[id]!.x, L[id]!.z] : fb);
+		const at = (id: LandmarkId, fb: Vec2): Vec2 => (L[id] ? [L[id].x, L[id].z] : fb);
 		const add = (id: LandmarkId, b: Built) => {
 			this.group.add(b.group);
 			this.items.push({ ...b, id, base: b.tinted.map((m) => m.color.clone()), delay: delayFor([b.group.position.x, b.group.position.z], u.radius, id), from: 'kept', to: 'kept' });

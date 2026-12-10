@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { weatherUniforms } from './weather';
 
-export type DataLens = 'normal' | 'height' | 'heat';
+export type DataLens = 'normal' | 'diff' | 'height' | 'parks';
 
 export const sharedUniforms = {
 	uNight: { value: 0 },
 	uTime: { value: 0 },
+	/** 0 = normal model, 1 = change vs today, 2 = true per-building height (m), 3 = walk to nearest park (min) */
 	uLens: { value: 0 }
 };
 
@@ -80,22 +81,25 @@ export function createFacadeMaterial() {
 		shader.uniforms.uNight = sharedUniforms.uNight;
 		shader.uniforms.uLens = sharedUniforms.uLens;
 		shader.uniforms.uSnow = weatherUniforms.uSnow;
+		shader.uniforms.uRain = weatherUniforms.uRain;
 		shader.vertexShader = shader.vertexShader
 			.replace(
 				'#include <common>',
 				`#include <common>
 				attribute vec2 aFacade;
 				attribute vec3 aStyle;
+				attribute vec3 aMetric;
 				attribute float aSeed;
 				varying vec2 vFacade;
 				varying vec3 vStyle;
+				varying vec3 vMetric;
 				varying float vY;
 				varying float vSeed;`
 			)
 			.replace(
 				'#include <begin_vertex>',
 				`#include <begin_vertex>
-				vFacade = aFacade; vStyle = aStyle; vY = position.y; vSeed = aSeed;`
+				vFacade = aFacade; vStyle = aStyle; vMetric = aMetric; vY = position.y; vSeed = aSeed;`
 			);
 		shader.fragmentShader = shader.fragmentShader
 			.replace(
@@ -104,8 +108,10 @@ export function createFacadeMaterial() {
 				uniform float uNight;
 				uniform float uLens;
 				uniform float uSnow;
+				uniform float uRain;
 				varying vec2 vFacade;
 				varying vec3 vStyle;
+				varying vec3 vMetric;
 				varying float vY;
 				varying float vSeed;
 				${STYLE_PARAMS}
@@ -158,31 +164,73 @@ export function createFacadeMaterial() {
 					facadeLit = mix(farLit, nearLit, m.w);
 					isGlass = m.x;
 				}
-				// Winter snow dusting on building roofs (vFacade.y < 0.5).
-				if (uSnow > 0.5 && vFacade.y < 0.5) {
-					diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.84, 0.88, 0.94), 0.72);
+				// Weather roof effects: winter snow blanket (scaled smoothly by uSnow) and damp darkened rain roofs.
+				if (uRain > 0.5 && vFacade.y < 0.5) {
+					diffuseColor.rgb *= 0.80;
 				}
-				// Analytical 3D Data Lenses: 1 = Building Height scale, 2 = Illustrative Summer Urban Heat.
+				if (uSnow > 0.05 && vFacade.y < 0.5) {
+					diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.84, 0.88, 0.94), uSnow * 0.78);
+				}
+				// Accurate engine-driven 3D Data Lenses (aMetric = vec3(diffCat, totalBuildingH, walkToParkMin)):
+				// 1 = Change vs. Today (exact building fate/delta), 2 = True Per-Building Total Height (m), 3 = Walk to Nearest Park (min).
 				if (uLens > 0.5 && uLens < 1.5) {
-					float ht = clamp((vY - 8.0) / 140.0, 0.0, 1.0);
-					vec3 cLow = vec3(0.14, 0.42, 0.52);
-					vec3 cMid = vec3(0.86, 0.64, 0.16);
-					vec3 cHigh = vec3(0.82, 0.16, 0.24);
-					vec3 hCol = ht < 0.35 ? mix(cLow, cMid, ht / 0.35) : mix(cMid, cHigh, (ht - 0.35) / 0.65);
-					diffuseColor.rgb = mix(diffuseColor.rgb * 0.25, hCol, 0.86);
-				} else if (uLens >= 1.5) {
-					float stCur = mix(vStyle.x, vStyle.y, vStyle.z);
-					float isGreen = step(4.5, stCur);
-					float isHot = step(1.5, stCur) * step(stCur, 3.5);
-					vec3 heatCol = mix(vec3(0.76, 0.58, 0.28), vec3(0.86, 0.24, 0.18), isHot);
-					heatCol = mix(heatCol, vec3(0.18, 0.58, 0.42), isGreen);
-					diffuseColor.rgb = mix(diffuseColor.rgb * 0.25, heatCol, 0.82);
+					float cat = vMetric.x;
+					vec3 dCol = cat < 0.5
+						? vec3(0.11, 0.34, 0.58)   // Protected landmark / memorial
+						: cat < 1.5
+							? vec3(0.68, 0.66, 0.61) // Kept unchanged
+							: cat < 2.5
+								? vec3(0.42, 0.31, 0.60) // Restyled / lowered
+								: cat < 3.5
+									? vec3(0.85, 0.54, 0.10) // Densified (+1.5..20 m)
+									: vec3(0.78, 0.16, 0.18); // High-rise replacement (+20 m+)
+					diffuseColor.rgb = mix(diffuseColor.rgb * 0.16, dCol, 0.90);
+					facadeLit *= 0.22;
+				} else if (uLens >= 1.5 && uLens < 2.5) {
+					// Uniform per-building total height (vMetric.y = wallH + roofH) + subtle 10 m elevation contour ticks!
+					float h = vMetric.y;
+					vec3 c1 = vec3(0.14, 0.38, 0.52); // <= 12 m (1-3 floors)
+					vec3 c2 = vec3(0.24, 0.58, 0.52); // 13-24 m (4-6 floors)
+					vec3 c3 = vec3(0.86, 0.65, 0.16); // 25-55 m (mid/high-rise)
+					vec3 c4 = vec3(0.88, 0.34, 0.15); // 56-120 m (tower)
+					vec3 c5 = vec3(0.66, 0.10, 0.22); // 120 m+ (supertall)
+					vec3 hCol = h < 12.0
+						? c1
+						: h < 24.0
+							? mix(c1, c2, (h - 12.0) / 12.0)
+							: h < 55.0
+								? mix(c2, c3, (h - 24.0) / 31.0)
+								: h < 120.0
+									? mix(c3, c4, (h - 55.0) / 65.0)
+									: mix(c4, c5, clamp((h - 120.0) / 120.0, 0.0, 1.0));
+					// Subtle 10 m elevation contour ticks on walls so users can count heights in 3D!
+					float tick = vFacade.y > 0.5 && vY > 1.0 ? (1.0 - smoothstep(0.0, 0.35, abs(fract(vY / 10.0) - 0.02) * 10.0)) : 0.0;
+					hCol = mix(hCol, vec3(0.95, 0.94, 0.90), tick * 0.35);
+					diffuseColor.rgb = mix(diffuseColor.rgb * 0.15, hCol, 0.90);
+					facadeLit *= 0.22;
+				} else if (uLens >= 2.5) {
+					// Deterministic walking time (min at 80 m/min * 1.3 detour) to nearest public park >= 1,000 m² or green lot!
+					float wm = vMetric.z;
+					vec3 p1 = vec3(0.14, 0.58, 0.36); // <= 1.2 min (at park edge)
+					vec3 p2 = vec3(0.56, 0.72, 0.24); // ~2.2 min (easy walk)
+					vec3 p3 = vec3(0.88, 0.56, 0.14); // ~3.4 min (moderate)
+					vec3 p4 = vec3(0.78, 0.18, 0.18); // 4.5+ min (park deficit)
+					vec3 pCol = wm < 1.2
+						? p1
+						: wm < 2.2
+							? mix(p1, p2, (wm - 1.2) / 1.0)
+							: wm < 3.4
+								? mix(p2, p3, (wm - 2.2) / 1.2)
+								: mix(p3, p4, clamp((wm - 3.4) / 1.4, 0.0, 1.0));
+					diffuseColor.rgb = mix(diffuseColor.rgb * 0.16, pCol, 0.90);
+					facadeLit *= 0.22;
 				}`
 			)
 			.replace(
 				'#include <roughnessmap_fragment>',
 				`#include <roughnessmap_fragment>
-				roughnessFactor = mix(roughnessFactor, 0.25, isGlass);`
+				roughnessFactor = mix(roughnessFactor, 0.25, isGlass);
+				if (uRain > 0.5 && vFacade.y < 0.5) roughnessFactor = min(roughnessFactor, 0.34);`
 			)
 			.replace(
 				'#include <emissivemap_fragment>',
@@ -190,6 +238,6 @@ export function createFacadeMaterial() {
 				totalEmissiveRadiance += litColor * facadeLit * uNight * 1.38;`
 			);
 	};
-	mat.customProgramCacheKey = () => 'facade-v5';
+	mat.customProgramCacheKey = () => 'facade-v6';
 	return mat;
 }

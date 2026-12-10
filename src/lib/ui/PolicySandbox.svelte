@@ -1,12 +1,14 @@
 <script lang="ts">
 	import Check from '@lucide/svelte/icons/check';
 	import Copy from '@lucide/svelte/icons/copy';
+	import Link from '@lucide/svelte/icons/link';
 	import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
 	import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
 	import X from '@lucide/svelte/icons/x';
 	import { Switch, SwitchThumb } from '@ui-sdk/svelte/switch';
 	import { ARCHITECTURE_STYLES, SystemSchema, type SystemRules } from '#lib/engine/schema.ts';
 	import { getApp } from '#lib/state/app.svelte.ts';
+	import StreetSection from './StreetSection.svelte';
 
 	const app = getApp();
 
@@ -37,8 +39,30 @@
 		signatureFeatures: ['green-corridors']
 	});
 
-	let draft = $state<SystemRules>(structuredClone(DEFAULT_SANDBOX));
-	let copied = $state(false);
+	const SANDBOX_ID = 'custom-sandbox';
+
+	function forkOf(base: SystemRules): SystemRules {
+		return {
+			...structuredClone($state.snapshot<SystemRules>(base)),
+			id: SANDBOX_ID,
+			name: 'Custom sandbox',
+			shortDescription: `Tuned from ${base.name}`,
+			realWorldPrecedent: `Modified ${base.name}`
+		};
+	}
+
+	// Start from what's on screen: an existing sandbox (e.g. from a shared link or an earlier session of
+	// this panel), else the active system. Previously the panel always reset to defaults on reopen while
+	// the city kept showing the edited rules, so the sliders lied.
+	const existing = app.systems.find((s) => s.id === SANDBOX_ID);
+	const active = app.system;
+	let draft = $state<SystemRules>(
+		structuredClone(
+			existing ? $state.snapshot<SystemRules>(existing) : active ? forkOf(active) : DEFAULT_SANDBOX
+		)
+	);
+	const applied = $derived(app.systemId === SANDBOX_ID);
+	let copied = $state<'json' | 'link' | null>(null);
 
 	function commit(next: SystemRules) {
 		draft = next;
@@ -53,30 +77,35 @@
 	}
 
 	function seedFromActive() {
-		const base = app.system && app.system.id !== 'custom-sandbox' ? app.system : DEFAULT_SANDBOX;
-		commit({
-			...structuredClone(base),
-			id: 'custom-sandbox',
-			name: 'Custom sandbox',
-			shortDescription: `Tuned from ${base.name}`,
-			realWorldPrecedent: `Modified ${base.name}`
-		});
+		commit(app.system && app.system.id !== SANDBOX_ID ? forkOf(app.system) : structuredClone(DEFAULT_SANDBOX));
+	}
+
+	let copyTimer: ReturnType<typeof setTimeout> | undefined;
+	function flash(kind: 'json' | 'link') {
+		copied = kind;
+		clearTimeout(copyTimer);
+		copyTimer = setTimeout(() => (copied = null), 1800);
 	}
 
 	async function copyJson() {
 		try {
 			await navigator.clipboard.writeText(JSON.stringify(draft, null, 2));
-			copied = true;
-			setTimeout(() => (copied = false), 1800);
+			flash('json');
 		} catch {
 			// Clipboard unavailable in restricted contexts.
 		}
+	}
+
+	async function copyLink() {
+		// Make sure the link carries the sandbox rules even if nothing was tweaked yet.
+		if (!applied) commit($state.snapshot<SystemRules>(draft));
+		if (await app.copyShareLink()) flash('link');
 	}
 </script>
 
 {#if app.sandboxOpen && !app.uiHidden}
 	<aside
-		class="panel flex max-h-[calc(100dvh-9rem)] w-[min(20.5rem,calc(100vw-1.5rem))] flex-col overflow-hidden"
+		class="panel flex max-h-[calc(100dvh-9rem)] min-h-0 w-[min(20.5rem,calc(100vw-1.5rem))] flex-col overflow-hidden"
 		aria-label="Live policy sandbox"
 	>
 		<div class="flex items-center justify-between gap-2 border-b border-(--ui-border) px-3.5 py-2.5">
@@ -98,6 +127,11 @@
 		</div>
 
 		<div class="flex flex-col gap-3 overflow-y-auto px-3.5 py-3">
+			{#if !applied}
+				<p class="type-caption rounded-md bg-(--ui-muted) px-2 py-1.5 leading-snug text-(--ui-muted-foreground)" role="status">
+					Showing {existing ? 'your last sandbox rules' : active ? `${active.name}'s rules` : 'a starter preset'}. Change any control to apply them as your sandbox.
+				</p>
+			{/if}
 			<div class="flex flex-col gap-1">
 				<span class="type-caption font-semibold uppercase tracking-wider text-(--ui-muted-foreground)">Architecture style</span>
 				<div class="grid grid-cols-2 gap-1">
@@ -243,12 +277,28 @@
 					class="focus-ring type-caption inline-flex h-7 flex-1 cursor-pointer items-center justify-center gap-1 rounded-md border border-(--ui-border) bg-(--ui-background) font-medium hover:bg-(--ui-muted)"
 					onclick={copyJson}
 				>
-					{#if copied}
+					{#if copied === 'json'}
 						<Check class="size-3 text-(--ui-positive)" aria-hidden="true" />Copied
 					{:else}
-						<Copy class="size-3" aria-hidden="true" />Copy JSON
+						<Copy class="size-3" aria-hidden="true" />JSON
 					{/if}
 				</button>
+				<button
+					type="button"
+					class="focus-ring type-caption inline-flex h-7 flex-1 cursor-pointer items-center justify-center gap-1 rounded-md border border-(--ui-border) bg-(--ui-background) font-medium hover:bg-(--ui-muted)"
+					onclick={copyLink}
+				>
+					{#if copied === 'link'}
+						<Check class="size-3 text-(--ui-positive)" aria-hidden="true" />Copied
+					{:else}
+						<Link class="size-3" aria-hidden="true" />Share link
+					{/if}
+				</button>
+			</div>
+			<p aria-live="polite" class="sr-only">{copied ? 'Copied to clipboard' : ''}</p>
+
+			<div class="border-t border-(--ui-border) pt-2.5">
+				<StreetSection rules={draft} />
 			</div>
 		</div>
 	</aside>

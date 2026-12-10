@@ -3,13 +3,13 @@
 	import { buildUniverse } from '#lib/engine/universe.ts';
 	import { LIGHTING } from '#lib/scene/lighting.ts';
 	import { AppState, setApp } from '#lib/state/app.svelte.ts';
-	import BuildingInspector from '#lib/ui/BuildingInspector.svelte';
-	import CompareMatrixModal from '#lib/ui/CompareMatrixModal.svelte';
+		import CompareMatrixModal from '#lib/ui/CompareMatrixModal.svelte';
 	import CompareOverlay from '#lib/ui/CompareOverlay.svelte';
 	import ControlBar from '#lib/ui/ControlBar.svelte';
 	import LabelsOverlay from '#lib/ui/LabelsOverlay.svelte';
 	import MapControls from '#lib/ui/MapControls.svelte';
 	import PolicySandbox from '#lib/ui/PolicySandbox.svelte';
+	import SightCard from '#lib/ui/SightCard.svelte';
 	import StoryBar from '#lib/ui/StoryBar.svelte';
 	import SystemInspector from '#lib/ui/SystemInspector.svelte';
 	import SystemPicker from '#lib/ui/SystemPicker.svelte';
@@ -43,12 +43,13 @@
 
 	const theme = $derived(app.lighting === 'night' ? 'night' : 'light');
 
+	// shareUrl() reads every shareable field (system + its rules, compare, lighting, season, weather, lens),
+	// so this re-runs on any change. The write is debounced: dragging a sandbox slider fires dozens of
+	// updates per second and Safari throws after 100 replaceState calls in 10 s.
 	$effect(() => {
-		void app.systemId;
-		void app.compare;
-		void app.compareId;
-		void app.lighting;
-		app.syncUrl();
+		const href = app.shareUrl();
+		const t = setTimeout(() => app.syncUrl(href), 300);
+		return () => clearTimeout(t);
 	});
 
 	function onkeydown(e: KeyboardEvent) {
@@ -64,11 +65,14 @@
 		else if (k === 'arrowright' && !t.closest('[role=radiogroup], [role=slider]')) app.cycle(1);
 		else if (k === 'arrowleft' && !t.closest('[role=radiogroup], [role=slider]')) app.cycle(-1);
 		else if (k === 'escape') {
-			app.playing = null;
-			app.stopStory();
-			app.selectedSite = null;
-			app.sandboxOpen = false;
-			app.matrixOpen = false;
+			// Peel back one layer at a time instead of closing everything at once.
+			if (app.matrixOpen) app.matrixOpen = false;
+			else if (app.selectedSight) app.selectedSight = null;
+			else if (app.playing || app.storyIndex !== null) {
+				app.playing = null;
+				app.stopStory();
+			} else if (app.sandboxOpen) app.sandboxOpen = false;
+			else return;
 		} else if (k === 'q' || k === 'e') app.rig?.snapRotate(k === 'q' ? -1 : 1);
 		else if (k === '=' || k === '+' || k === '-') app.rig?.zoomBy(k === '-' ? 1.25 : 0.8);
 		else if ('wasd'.includes(k) && k.length === 1) {
@@ -141,26 +145,36 @@
 
 	{#if !app.uiHidden}
 		<div class="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-2.5 sm:p-3">
-			<div class="flex items-start justify-between gap-2 sm:gap-3">
+			<div class="flex min-h-0 flex-1 items-start justify-between gap-2 sm:gap-3">
 				<div class="pointer-events-auto flex flex-col gap-2">
 					<SystemPicker />
 					{#if AiRulePanelComp}<AiRulePanelComp />{/if}
 				</div>
 
 				{#if app.lens !== 'normal'}
-					<div class="panel pointer-events-auto hidden items-center gap-2.5 px-3 py-1.5 sm:flex">
+					<div class="panel pointer-events-auto flex max-w-[min(36rem,calc(100vw-9rem))] flex-wrap items-center gap-x-2.5 gap-y-1 px-3 py-1.5">
 						<span class="type-caption font-semibold uppercase tracking-wider text-(--ui-muted-foreground)">
-							{app.lens === 'height' ? 'Height scale' : 'Illustrative summer heat'}
+							{app.lens === 'diff' ? 'Change vs. Today' : app.lens === 'height' ? 'Building height (10 m ticks)' : 'Walk to nearest park'}
 						</span>
-						<span class="flex items-center gap-1.5 type-caption">
-							{#if app.lens === 'height'}
-								<span class="size-2.5 rounded-full bg-[#246b85]"></span><span>Low</span>
-								<span class="size-2.5 rounded-full bg-[#dba329]"></span><span>Mid</span>
-								<span class="size-2.5 rounded-full bg-[#d1293d]"></span><span>150 m+</span>
+						<span class="type-caption flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums">
+							{#if app.lens === 'diff'}
+								<span class="inline-flex items-center gap-1"><span class="size-2.5 rounded-full bg-[#3573a8]"></span>Protected</span>
+								<span class="inline-flex items-center gap-1"><span class="size-2.5 rounded-full bg-[#bcb8ae]"></span>Kept</span>
+								<span class="inline-flex items-center gap-1"><span class="size-2.5 rounded-full bg-[#7c61ab]"></span>Restyled</span>
+								<span class="inline-flex items-center gap-1"><span class="size-2.5 rounded-full bg-[#e39622]"></span>+2–20 m</span>
+								<span class="inline-flex items-center gap-1"><span class="size-2.5 rounded-full bg-[#cf3639]"></span>+20 m+</span>
+								<span class="inline-flex items-center gap-1"><span class="size-2.5 rounded-full bg-[#2a9e67]"></span>New park</span>
+							{:else if app.lens === 'height'}
+								<span class="inline-flex items-center gap-1"><span class="size-2.5 rounded-full bg-[#2d7b9c]"></span>≤12 m</span>
+								<span class="inline-flex items-center gap-1"><span class="size-2.5 rounded-full bg-[#43a396]"></span>24 m</span>
+								<span class="inline-flex items-center gap-1"><span class="size-2.5 rounded-full bg-[#e0ae2b]"></span>55 m</span>
+								<span class="inline-flex items-center gap-1"><span class="size-2.5 rounded-full bg-[#e35f28]"></span>120 m</span>
+								<span class="inline-flex items-center gap-1"><span class="size-2.5 rounded-full bg-[#b52240]"></span>120 m+</span>
 							{:else}
-								<span class="size-2.5 rounded-full bg-[#2e946b]"></span><span>Cool green</span>
-								<span class="size-2.5 rounded-full bg-[#c29447]"></span><span>Stone</span>
-								<span class="size-2.5 rounded-full bg-[#db3d2e]"></span><span>Hot asphalt / glass</span>
+								<span class="inline-flex items-center gap-1"><span class="size-2.5 rounded-full bg-[#24995f]"></span>≤1.2 min</span>
+								<span class="inline-flex items-center gap-1"><span class="size-2.5 rounded-full bg-[#92bd3c]"></span>2.2 min</span>
+								<span class="inline-flex items-center gap-1"><span class="size-2.5 rounded-full bg-[#e39824]"></span>3.4 min</span>
+								<span class="inline-flex items-center gap-1"><span class="size-2.5 rounded-full bg-[#cf3636]"></span>4.5+ min</span>
 							{/if}
 						</span>
 						<button
@@ -177,27 +191,31 @@
 					</div>
 				{/if}
 
-				<div class="pointer-events-auto flex flex-col items-end gap-2">
-					{#if app.sandboxOpen}
-						<PolicySandbox />
-					{:else}
-						<SystemInspector />
-					{/if}
+				<!-- Right column spans the free height: the panel shrinks (and scrolls) so the camera
+				     controls below it never overlap it on short windows. -->
+				<div class="flex h-full min-h-0 flex-col items-end gap-2">
+					<div class="pointer-events-auto flex min-h-0 flex-col items-end">
+						{#if app.sandboxOpen}
+							<PolicySandbox />
+						{:else}
+							<SystemInspector />
+						{/if}
+					</div>
+					<div class="pointer-events-auto mt-auto hidden pb-1 sm:block">
+						<MapControls />
+					</div>
 				</div>
 			</div>
 
 			<div class="relative flex flex-col items-center gap-2 pb-6 sm:pb-5">
-				{#if app.selectedSite}
+				{#if app.selectedSight}
 					<div class="pointer-events-auto self-center sm:absolute sm:bottom-5 sm:left-0 sm:self-auto">
-						<BuildingInspector />
+						<SightCard />
 					</div>
 				{/if}
 				<StoryBar />
 				<div class="pointer-events-auto max-w-full">
 					<ControlBar />
-				</div>
-				<div class="pointer-events-auto absolute right-0 bottom-5 hidden sm:block">
-					<MapControls />
 				</div>
 			</div>
 		</div>

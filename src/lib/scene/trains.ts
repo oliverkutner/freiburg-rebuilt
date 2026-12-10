@@ -5,7 +5,6 @@ import type { Vec2 } from '#lib/engine/types.ts';
 import { nightLit } from './nightlight';
 import type { Terrain } from './terrain';
 
-const CORRIDOR = { dx: 0.42, dz: -0.91, nx: 0.91, nz: 0.42 };
 const BRIDGE_W = 15.5;
 const RAMP_LEN = 32;
 
@@ -262,8 +261,8 @@ function buildCoachGeos(variant: CoachVariant): { hull: THREE.BufferGeometry; wi
 	}
 
 	return {
-		hull: mergeGeometries(hull)!,
-		windows: mergeGeometries(wins)!
+		hull: mergeGeometries(hull),
+		windows: mergeGeometries(wins)
 	};
 }
 

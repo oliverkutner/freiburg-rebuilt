@@ -5,10 +5,12 @@
 	import MapPin from '@lucide/svelte/icons/map-pin';
 	import PanelRightClose from '@lucide/svelte/icons/panel-right-close';
 	import PanelRightOpen from '@lucide/svelte/icons/panel-right-open';
+	import Ruler from '@lucide/svelte/icons/ruler';
 	import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@ui-sdk/svelte/collapsible';
 	import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/svelte/tooltip';
 	import { TODAY_ID } from '#lib/engine/engine.ts';
 	import { getApp } from '#lib/state/app.svelte.ts';
+	import StreetSection from './StreetSection.svelte';
 
 	const app = getApp();
 
@@ -122,7 +124,7 @@
 
 {#if app.inspectorOpen}
 	<aside
-		class="panel flex max-h-[calc(100dvh-8.5rem)] w-[min(22.5rem,calc(100vw-1.5rem))] flex-col overflow-hidden"
+		class="panel flex max-h-[calc(100dvh-8.5rem)] min-h-0 w-[min(22.5rem,calc(100vw-1.5rem))] flex-col overflow-hidden"
 		style:border-top="3px solid {accent}"
 		aria-label="System inspector"
 	>
@@ -195,7 +197,7 @@
 							class="focus-ring type-caption cursor-pointer rounded px-1 font-medium text-(--ui-primary) hover:underline"
 							onclick={() => (app.matrixOpen = true)}
 						>
-							All 6 →
+							All {app.scenarioCount} →
 						</button>
 					</div>
 				</div>
@@ -244,6 +246,18 @@
 					</div>
 				</div>
 			{/if}
+
+			<Collapsible class="border-t border-(--ui-border) pt-1.5">
+				<CollapsibleTrigger class="focus-ring type-label flex h-8 w-full cursor-pointer items-center justify-between rounded-lg border-0 bg-transparent px-1.5 font-medium text-(--ui-muted-foreground) shadow-none hover:bg-(--ui-muted) hover:text-(--ui-foreground)">
+					<span class="flex items-center gap-1.5"><Ruler class="size-3.5" aria-hidden="true" />Street cross-section</span>
+					<ChevronDown class="chevron-rot size-4 transition-transform duration-150" aria-hidden="true" />
+				</CollapsibleTrigger>
+				<CollapsiblePanel>
+					<div class="pt-2">
+						<StreetSection rules={app.system} />
+					</div>
+				</CollapsiblePanel>
+			</Collapsible>
 
 			<Collapsible class="border-t border-(--ui-border) pt-1.5">
 				<CollapsibleTrigger class="focus-ring type-label flex h-8 w-full cursor-pointer items-center justify-between rounded-lg border-0 bg-transparent px-1.5 font-medium text-(--ui-muted-foreground) shadow-none hover:bg-(--ui-muted) hover:text-(--ui-foreground)">

@@ -9,6 +9,7 @@ import { EXPLORED_GLSL, exploredUniforms } from './explored';
 import { FlatPolys, Ribbons, type RibbonTarget } from './ground';
 import { createTrees } from './props';
 import { densify } from './terrain';
+import { weatherUniforms } from './weather';
 
 const signed = (r: Vec2[]) => {
 	let s = 0;
@@ -95,8 +96,28 @@ function outsideOnly(m: THREE.Material, key: string) {
 	return m;
 }
 
-const groundMat = (key: string, extra: THREE.MeshStandardMaterialParameters = {}) =>
-	outsideOnly(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2, ...extra }), key);
+const groundMat = (key: string, extra: THREE.MeshStandardMaterialParameters = {}) => {
+	const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2, ...extra });
+	if (key === 'green') {
+		m.onBeforeCompile = (s) => {
+			s.uniforms.uSeason = weatherUniforms.uSeason;
+			s.uniforms.uSnow = weatherUniforms.uSnow;
+			s.uniforms.uRain = weatherUniforms.uRain;
+			s.fragmentShader = s.fragmentShader
+				.replace('#include <common>', '#include <common>\nuniform float uSeason;\nuniform float uSnow;\nuniform float uRain;')
+				.replace(
+					'#include <color_fragment>',
+					`#include <color_fragment>
+					if (uSeason < 0.5) diffuseColor.rgb *= vec3(0.98, 1.08, 0.92);
+					else if (uSeason > 1.5 && uSeason < 2.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.54, 0.42, 0.16), 0.48);
+					else if (uSeason >= 2.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.48, 0.52, 0.48), 0.52);
+					if (uRain > 0.5) diffuseColor.rgb *= 0.86;
+					if (uSnow > 0.05) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.84, 0.88, 0.93), uSnow * 0.72);`
+				);
+		};
+	}
+	return outsideOnly(m, `${key}-v2`);
+};
 
 /**
  * The city around the explored island, as it is today. Never changes with the system; the fog

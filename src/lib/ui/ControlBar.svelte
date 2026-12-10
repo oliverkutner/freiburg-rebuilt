@@ -38,11 +38,18 @@
 	import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/svelte/tooltip';
 	import type { DataLens } from '#lib/scene/facade.ts';
 	import { LIGHTING, type LightingId } from '#lib/scene/lighting.ts';
-	import type { WeatherId } from '#lib/scene/weather.ts';
+	import type { SeasonId, WeatherId } from '#lib/scene/weather.ts';
 	import { getApp, type Aspect } from '#lib/state/app.svelte.ts';
+	import { STORY_CHAPTERS } from '#lib/state/story.ts';
 
 	const app = getApp();
 	const aspects: Aspect[] = ['free', '16:9', '9:16'];
+	const seasons: { id: SeasonId; label: string }[] = [
+		{ id: 'spring', label: 'Spring' },
+		{ id: 'summer', label: 'Summer' },
+		{ id: 'autumn', label: 'Autumn' },
+		{ id: 'winter', label: 'Winter' }
+	];
 	const weathers: { id: WeatherId; label: string; icon: Component }[] = [
 		{ id: 'clear', label: 'Clear', icon: Sun },
 		{ id: 'rain', label: 'Rain', icon: CloudRain },
@@ -50,8 +57,9 @@
 	];
 	const lenses: { id: DataLens; label: string }[] = [
 		{ id: 'normal', label: 'Model' },
+		{ id: 'diff', label: 'Diff' },
 		{ id: 'height', label: 'Height' },
-		{ id: 'heat', label: 'Heat' }
+		{ id: 'parks', label: 'Parks' }
 	];
 	const pathIcons: Record<string, Component> = { street: Footprints, orbit: Orbit, drone: Plane, schlossberg: Mountain, overview: Scan };
 	const lightIcons: Record<LightingId, Component> = { day: Sun, golden: Sunrise, overcast: Cloud, night: Moon };
@@ -90,9 +98,9 @@
 				>
 					<span class="flex items-center gap-2">
 						<BookOpen class="size-3.5 text-(--ui-primary)" aria-hidden="true" />
-						6-system narrated tour
+						{STORY_CHAPTERS.length}-stop narrated tour
 					</span>
-					<span class="type-caption text-(--ui-muted-foreground)">6 stops</span>
+					<span class="type-caption text-(--ui-muted-foreground)">~{Math.round(STORY_CHAPTERS.reduce((t, c) => t + c.duration, 0))} s</span>
 				</button>
 
 				<div class="type-caption px-2 pb-1 font-semibold uppercase tracking-wider text-(--ui-muted-foreground)">Street-level scale</div>
@@ -207,7 +215,7 @@
 					{...props}
 					class="type-label h-8 shrink-0 gap-1.5 px-2 font-medium sm:px-2.5"
 					data-active={app.matrixOpen || undefined}
-					aria-label="Compare all six systems"
+					aria-label="Compare all {app.scenarioCount} scenarios"
 					onclick={() => (app.matrixOpen = !app.matrixOpen)}
 				>
 					<Table2 class="size-3.5" aria-hidden="true" />
@@ -215,7 +223,7 @@
 				</Button>
 			{/snippet}
 		</TooltipTrigger>
-		<TooltipContent side="top" class="type-label">Compare all 6 systems</TooltipContent>
+		<TooltipContent side="top" class="type-label">Compare all {app.scenarioCount} scenarios</TooltipContent>
 	</Tooltip>
 
 	<Tooltip delay={250} container={app.popupRoot}>
@@ -298,13 +306,13 @@
 	<Popover container={app.popupRoot}>
 		<PopoverTrigger
 			class="type-label h-8 shrink-0 gap-1.5 px-2 font-medium sm:px-2.5"
-			data-active={app.lens !== 'normal' || app.weather !== 'clear' ? '' : undefined}
+			data-active={app.lens !== 'normal' || app.weather !== 'clear' || app.season !== 'summer' ? '' : undefined}
 			aria-label="Studio, weather and data lenses"
 		>
 			<Film class="size-3.5" aria-hidden="true" />
 			<span class="hidden sm:inline">Studio</span>
 		</PopoverTrigger>
-		<PopoverContent side="top" align="end" sideOffset={10} class="flex max-h-[75dvh] w-[min(20rem,calc(100vw-1.5rem))] flex-col gap-3 overflow-y-auto p-3.5">
+		<PopoverContent side="top" align="end" sideOffset={10} class="flex max-h-[75dvh] w-[min(21rem,calc(100vw-1.5rem))] flex-col gap-3 overflow-y-auto p-3.5">
 			<div class="flex items-center justify-between">
 				<PopoverTitle class="type-body font-semibold">Atmosphere, lens & filming</PopoverTitle>
 				<span class="type-caption font-mono text-(--ui-muted-foreground) tabular-nums">{app.fps} fps</span>
@@ -317,14 +325,24 @@
 				<SegmentedControl value={app.lens} onValueChange={(v) => v && (app.lens = v as DataLens)} aria-label="3D data lens">
 					<SegmentedControlIndicator />
 					{#each lenses as ln (ln.id)}
-						<SegmentedControlItem value={ln.id} class="type-label flex-1">{ln.label}</SegmentedControlItem>
+						<SegmentedControlItem value={ln.id} class="type-caption flex-1 px-1.5 font-medium">{ln.label}</SegmentedControlItem>
 					{/each}
 				</SegmentedControl>
 			</div>
 
 			<div class="flex flex-col gap-1.5">
-				<span class="type-label font-medium text-(--ui-muted-foreground)">Weather & season</span>
-				<SegmentedControl value={app.weather} onValueChange={(v) => v && (app.weather = v as WeatherId)} aria-label="Weather">
+				<span class="type-label font-medium text-(--ui-muted-foreground)">Season</span>
+				<SegmentedControl value={app.season} onValueChange={(v) => v && (app.season = v as SeasonId)} aria-label="Season">
+					<SegmentedControlIndicator />
+					{#each seasons as s (s.id)}
+						<SegmentedControlItem value={s.id} class="type-caption flex-1 px-1.5 font-medium">{s.label}</SegmentedControlItem>
+					{/each}
+				</SegmentedControl>
+			</div>
+
+			<div class="flex flex-col gap-1.5">
+				<span class="type-label font-medium text-(--ui-muted-foreground)">Precipitation</span>
+				<SegmentedControl value={app.weather} onValueChange={(v) => v && (app.weather = v as WeatherId)} aria-label="Precipitation">
 					<SegmentedControlIndicator />
 					{#each weathers as w (w.id)}
 						{@const WIcon = w.icon}
@@ -333,6 +351,25 @@
 						</SegmentedControlItem>
 					{/each}
 				</SegmentedControl>
+			</div>
+
+			<div class="flex flex-col gap-1.5">
+				<div class="type-label flex items-center justify-between">
+					<span class="flex items-center gap-1.5 font-medium text-(--ui-muted-foreground)">
+						<Volume2 class="size-3.5" aria-hidden="true" />Soundscape volume
+					</span>
+					<span class="font-mono text-(--ui-muted-foreground) tabular-nums">
+						{app.soundOn ? `${Math.round(app.soundVolume * 100)}%` : 'Muted'}
+					</span>
+				</div>
+				<Slider min={0} max={1} step={0.05} value={app.soundVolume} onValueChange={(v) => app.setSoundVolume(v as number)}>
+					<SliderControl>
+						<SliderTrack>
+							<SliderIndicator />
+							<SliderThumb aria-label="Soundscape volume" />
+						</SliderTrack>
+					</SliderControl>
+				</Slider>
 			</div>
 
 			<div class="grid grid-cols-2 gap-1.5 border-t border-(--ui-border) pt-2.5">
@@ -346,7 +383,7 @@
 					onclick={() => app.toggleRecording()}
 				>
 					<CircleDot class="size-3.5 {app.recording ? 'animate-pulse text-(--ui-danger)' : ''}" aria-hidden="true" />
-					<span>{app.recording ? `Stop ${fmtRec(app.recordingSeconds)}` : 'Record WebM'}</span>
+					<span>{app.recording ? `Stop ${fmtRec(app.recordingSeconds)}` : 'Record video'}</span>
 				</Button>
 			</div>
 
@@ -414,7 +451,7 @@
 		<PopoverContent side="top" align="end" sideOffset={10} class="flex w-[min(19rem,calc(100vw-1.5rem))] flex-col gap-2.5 p-3.5">
 			<PopoverTitle class="type-body font-semibold">Navigation & shortcuts</PopoverTitle>
 			<PopoverDescription class="type-label text-(--ui-muted-foreground)">
-				Click any building or signature sight to read why it exists · drag to pan · right-drag or ⌥-drag to rotate · scroll or pinch to zoom.
+				Click a system's signature sight to read why it exists · drag to pan · right-drag or ⌥-drag to rotate · scroll or pinch to zoom.
 			</PopoverDescription>
 			<dl class="type-label grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1.5 border-t border-(--ui-border) pt-2">
 				<dt><kbd class="type-caption rounded border border-(--ui-border) px-1.5 py-0.5 font-mono">← →</kbd></dt>
